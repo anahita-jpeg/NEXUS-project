@@ -19,15 +19,27 @@ from app.vectorstore import QdrantStore, VectorStoreError
 
 
 class RecordingQdrant:
-    def __init__(self):
+    """Minimal stateful fake: remembers whether the collection exists and which payload indexes it has."""
+
+    def __init__(self, exists: bool = False, indexed: tuple[str, ...] = ()):
         self.requests: list[tuple[str, str, dict | None]] = []
         self.hit_payload = None
+        self.exists = exists
+        self.indexed = set(indexed)
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content) if request.content else None
         self.requests.append((request.method, request.url.path, body))
-        if request.method == "GET" and request.url.path.startswith("/collections/"):
-            return httpx.Response(404)
+        path = request.url.path
+        if request.method == "GET" and path.startswith("/collections/"):
+            if not self.exists:
+                return httpx.Response(404)
+            return httpx.Response(200, json={"result": {"config": {"params": {"vectors": {"size": 384}}},
+                                                        "payload_schema": {f: {} for f in self.indexed}}})
+        if request.method == "PUT" and path.endswith("/index"):
+            self.indexed.add(body["field_name"])
+        elif request.method == "PUT" and path.count("/") == 2:
+            self.exists = True
         if request.url.path.endswith("/points/query"):
             points = [] if self.hit_payload is None else [{"id": self.hit_payload["chunk_id"], "score": 0.83,
                                                           "payload": self.hit_payload}]
@@ -56,6 +68,16 @@ def test_collection_is_created_with_payload_indexes_and_document_replace_deletes
     upserted = fake.requests[upsert_pos][2]["points"]
     assert upserted[0]["payload"] == {"workspace_id": str(ws), "project_id": str(proj), "document_id": str(doc),
                                       "chunk_index": 0}
+
+
+def test_missing_payload_indexes_on_an_existing_collection_are_repaired() -> None:
+    """Regression: on Windows, index creation once failed after the collection was created; later runs must fix it."""
+    fake = RecordingQdrant(exists=True, indexed=("workspace_id",))
+    _store(fake).ensure_collection()
+
+    created = [b["field_name"] for m, p, b in fake.requests if p.endswith("/index")]
+    assert created == ["project_id", "document_id"]
+    assert not any(m == "PUT" and p.count("/") == 2 for m, p, _ in fake.requests)   # collection not re-created
 
 
 def test_wrong_dimension_is_rejected() -> None:

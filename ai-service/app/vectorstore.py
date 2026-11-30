@@ -42,20 +42,25 @@ class QdrantStore:
     # ---- collection management ----
 
     def ensure_collection(self) -> None:
-        """Creates the collection and payload indexes if missing; verifies the dimension if present."""
+        """Creates the collection if missing, verifies its dimension, and makes sure every filter field has a payload
+        index. Indexes are checked on EVERY first use, not only at creation: if index creation failed once (it did on
+        Windows with an over-long storage path), a later run repairs it instead of silently running unindexed."""
         if self._ready:
             return
         r = self._request("GET", f"/collections/{self.collection}", allow_404=True)
         if r.status_code == 404:
             self._request("PUT", f"/collections/{self.collection}",
                           json={"vectors": {"size": self._dimensions, "distance": "Cosine"}})
-            for field in _FILTER_FIELDS:
+            r = self._request("GET", f"/collections/{self.collection}")
+        info = r.json()["result"]
+        size = info["config"]["params"]["vectors"]["size"]
+        if size != self._dimensions:
+            raise VectorStoreError(f"Collection {self.collection} has dimension {size}, expected {self._dimensions}")
+        existing = set((info.get("payload_schema") or {}).keys())
+        for field in _FILTER_FIELDS:
+            if field not in existing:
                 self._request("PUT", f"/collections/{self.collection}/index?wait=true",
                               json={"field_name": field, "field_schema": "keyword"})
-        else:
-            size = r.json()["result"]["config"]["params"]["vectors"]["size"]
-            if size != self._dimensions:
-                raise VectorStoreError(f"Collection {self.collection} has dimension {size}, expected {self._dimensions}")
         self._ready = True
 
     def health(self) -> bool:
