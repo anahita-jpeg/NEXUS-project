@@ -11,6 +11,7 @@ import dev.nexus.conversation.domain.Conversation;
 import dev.nexus.conversation.domain.Message;
 import dev.nexus.platform.security.CurrentUser;
 import dev.nexus.platform.web.PageResponse;
+import dev.nexus.platform.web.RateLimiter;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -82,9 +83,11 @@ public class ConversationController {
     }
 
     private final ConversationService service;
+    private final RateLimiter rateLimiter;
 
-    public ConversationController(ConversationService service) {
+    public ConversationController(ConversationService service, RateLimiter rateLimiter) {
         this.service = service;
+        this.rateLimiter = rateLimiter;
     }
 
     @PostMapping("/workspaces/{workspaceId}/conversations")
@@ -126,6 +129,7 @@ public class ConversationController {
     @Operation(summary = "Ask a question; returns the stored question and the grounded, cited answer")
     public ResponseEntity<ExchangeResponse> ask(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID conversationId,
             @Valid @RequestBody AskRequest req) {
+        rateLimiter.check(CurrentUser.id(jwt), RateLimiter.Action.ASK);
         var ex = service.ask(CurrentUser.id(jwt), conversationId, req.content());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(new ExchangeResponse(MessageResponse.from(ex.question()), MessageResponse.from(ex.answer())));

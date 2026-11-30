@@ -43,7 +43,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     ResponseEntity<ProblemDetail> handleApi(ApiException ex, HttpServletRequest request) {
         ProblemDetail problem = problem(ex.status(), ex.title(), ex.getMessage(), request);
         ex.properties().forEach(problem::setProperty);
-        return ResponseEntity.status(ex.status()).body(problem);
+        var response = ResponseEntity.status(ex.status());
+        if (ex.properties().get("retryAfterSeconds") instanceof Long seconds) {
+            response.header(HttpHeaders.RETRY_AFTER, String.valueOf(seconds));   // standard hint for clients
+        }
+        return response.body(problem);
     }
 
     /**

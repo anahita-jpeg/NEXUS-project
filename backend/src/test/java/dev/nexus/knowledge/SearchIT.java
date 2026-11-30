@@ -114,6 +114,24 @@ class SearchIT extends IntegrationTest {
     }
 
     @Test
+    void searchIsRateLimitedPerUserWithRetryAfter() {
+        Space alice = space("Some text.");
+        when(ai.search(anyString(), any(), any(), anyInt(), anyDouble()))
+                .thenReturn(new AiServiceClient.SearchResult("m", List.of()));
+        String path = "/api/v1/workspaces/" + alice.workspace() + "/search";
+        for (int i = 0; i < 60; i++) {
+            assertThat(api().post(path, Map.of("query", "q" + i), alice.user().token()).status()).isEqualTo(200);
+        }
+        TestApi.Response limited = api().post(path, Map.of("query", "one too many"), alice.user().token());
+        assertThat(limited.status()).isEqualTo(429);
+        assertThat(limited.headers().getFirst("Retry-After")).isNotBlank();
+        // another user is unaffected
+        Space bob = space("Bob text.");
+        assertThat(api().post("/api/v1/workspaces/" + bob.workspace() + "/search", Map.of("query", "x"),
+                bob.user().token()).status()).isEqualTo(200);
+    }
+
+    @Test
     void aiServiceOutageIsA503NotA500() {
         Space alice = space("Some text.");
         when(ai.search(anyString(), any(), any(), anyInt(), anyDouble()))

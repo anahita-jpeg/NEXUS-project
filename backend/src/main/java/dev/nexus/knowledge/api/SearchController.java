@@ -7,6 +7,7 @@ package dev.nexus.knowledge.api;
 import dev.nexus.knowledge.application.KnowledgeService;
 import dev.nexus.knowledge.application.KnowledgeService.Passage;
 import dev.nexus.platform.security.CurrentUser;
+import dev.nexus.platform.web.RateLimiter;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -45,15 +46,18 @@ public class SearchController {
     }
 
     private final KnowledgeService knowledge;
+    private final RateLimiter rateLimiter;
 
-    public SearchController(KnowledgeService knowledge) {
+    public SearchController(KnowledgeService knowledge, RateLimiter rateLimiter) {
         this.knowledge = knowledge;
+        this.rateLimiter = rateLimiter;
     }
 
     @PostMapping
     @Operation(summary = "Semantic search across the workspace's processed documents")
     public SearchResponse search(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID workspaceId,
             @Valid @RequestBody SearchRequest req) {
+        rateLimiter.check(CurrentUser.id(jwt), RateLimiter.Action.SEARCH);
         int limit = req.limit() == null ? 8 : req.limit();
         List<SearchResult> results = knowledge.search(CurrentUser.id(jwt), workspaceId, req.query(), req.projectIds(), limit)
                 .stream().map(SearchResult::from).toList();

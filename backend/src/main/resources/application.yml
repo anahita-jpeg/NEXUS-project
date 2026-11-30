@@ -91,6 +91,10 @@ nexus:
     rag-top-k: 6
     vector-cleanup-enabled: true
     vector-cleanup-interval: 30s
+  ratelimit:
+    # Per user, per minute (sliding window). Search embeds a query; asking may call a paid LLM.
+    search-per-minute: 60
+    ask-per-minute: 20
 
 management:
   endpoints:
