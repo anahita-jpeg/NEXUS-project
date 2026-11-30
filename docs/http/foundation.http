@@ -1,0 +1,26 @@
+### Requests for the VS Code "REST Client" extension (humao.rest-client).
+### Click "Send Request" above each block. Start the services first: scripts/start-nexus.ps1
+
+@backend = http://127.0.0.1:8080
+@ai = http://127.0.0.1:8000
+# $dotenv reads docs/http/.env (git-ignored). Put NEXUS_AI_SERVICE_TOKEN=... there, NOT in this file.
+@aiToken = {{$dotenv NEXUS_AI_SERVICE_TOKEN}}
+
+### Backend identity/version
+GET {{backend}}/api/v1/system/info
+
+### Backend health
+GET {{backend}}/actuator/health
+
+### OpenAPI document
+GET {{backend}}/v3/api-docs
+
+### AI service liveness (public)
+GET {{ai}}/health
+
+### AI service internal call WITHOUT a token: expect 401
+GET {{ai}}/v1/info
+
+### AI service internal call WITH a token: expect 200
+GET {{ai}}/v1/info
+X-Nexus-Service-Token: {{aiToken}}
