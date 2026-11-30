@@ -1,0 +1,82 @@
+﻿<#
+.SYNOPSIS
+  Starts the Nexus development services in the background and waits until they are healthy.
+.DESCRIPTION
+  Starts only what you ask for (default: everything), because the laptop has limited RAM.
+  Loads <repo>/.env into the process environment so every service gets the same configuration.
+  Logs go to <repo>/logs/<service>.log; PIDs go to logs/nexus.pids.json for stop-nexus.ps1.
+.PARAMETER Only
+  Any of: backend, ai, frontend.
+.PARAMETER Build
+  Rebuild the backend jar first (mvn package). It is rebuilt automatically when missing.
+.EXAMPLE
+  .\scripts\start-nexus.ps1 -Only backend,ai
+#>
+param(
+    [ValidateSet('backend', 'ai', 'frontend')]
+    [string[]]$Only = @('backend', 'ai', 'frontend'),
+    [switch]$Build
+)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$logs = Join-Path $root 'logs'
+New-Item -ItemType Directory -Force $logs | Out-Null
+$pidFile = Join-Path $logs 'nexus.pids.json'
+
+# ---- Load .env (KEY=VALUE lines; '#' comments ignored). Values are never printed. ----
+$envFile = Join-Path $root '.env'
+if (-not (Test-Path $envFile)) {
+    throw "Missing $envFile. Copy .env.example to .env and fill in local values first."
+}
+foreach ($line in Get-Content $envFile) {
+    if ($line -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$') {
+        [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2].Trim('"'), 'Process')
+    }
+}
+
+$pids = @{}
+if (Test-Path $pidFile) {
+    (Get-Content $pidFile -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $pids[$_.Name] = $_.Value }
+}
+
+function Start-Service-Process($name, $file, $arguments, $workDir) {
+    $proc = Start-Process -FilePath $file -ArgumentList $arguments -WorkingDirectory $workDir `
+        -RedirectStandardOutput (Join-Path $logs "$name.log") -RedirectStandardError (Join-Path $logs "$name.err.log") `
+        -WindowStyle Hidden -PassThru
+    $pids[$name] = $proc.Id
+    Write-Host "started $name (pid $($proc.Id))"
+}
+
+function Wait-Http($name, $url, $timeoutSeconds) {
+    $deadline = (Get-Date).AddSeconds($timeoutSeconds)
+    while ((Get-Date) -lt $deadline) {
+        try {
+            $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 $url
+            if ($r.StatusCode -eq 200) { Write-Host "$name is UP at $url" -ForegroundColor Green; return }
+        } catch { Start-Sleep -Milliseconds 1000 }
+    }
+    Write-Warning "$name did not become healthy within ${timeoutSeconds}s. See logs\$name.log and logs\$name.err.log"
+}
+
+if ('backend' -in $Only) {
+    $jar = Get-ChildItem "$root\backend\target\nexus-backend-*.jar" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($Build -or -not $jar) {
+        Write-Host 'building backend jar (tests are run separately with mvn verify)...'
+        Push-Location "$root\backend"; try { mvn -q -B -DskipTests package } finally { Pop-Location }
+        $jar = Get-ChildItem "$root\backend\target\nexus-backend-*.jar" | Select-Object -First 1
+    }
+    # Same memory caps as `mvn spring-boot:run` (see backend/pom.xml).
+    Start-Service-Process 'backend' 'java' @('-Xms128m', '-Xmx384m', '-XX:+UseSerialGC', '-jar', "`"$($jar.FullName)`"") "$root\backend"
+}
+if ('ai' -in $Only) {
+    $py = "$root\ai-service\.venv\Scripts\python.exe"
+    Start-Service-Process 'ai' $py @('-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', '8000', '--workers', '1') "$root\ai-service"
+}
+if ('frontend' -in $Only) {
+    Start-Service-Process 'frontend' 'cmd.exe' @('/c', 'npm', 'run', 'dev') "$root\frontend"
+}
+$pids | ConvertTo-Json | Set-Content -Encoding utf8 $pidFile
+
+if ('backend' -in $Only)  { Wait-Http 'backend'  'http://127.0.0.1:8080/actuator/health' 90 }
+if ('ai' -in $Only)       { Wait-Http 'ai'       'http://127.0.0.1:8000/health' 30 }
+if ('frontend' -in $Only) { Wait-Http 'frontend' 'http://127.0.0.1:3000/' 90 }
