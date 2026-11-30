@@ -1,0 +1,13 @@
+# Nexus AI service dependencies (installed only into ai-service/.venv, created with
+# Python 3.14 from its explicit path; see ai-service/README.md).
+# Versions were checked on PyPI on 2026-11-30; pydantic-core ships cp314 win_amd64 wheels.
+# Heavy ML frameworks (torch etc.) are intentionally NOT used: embeddings and LLMs come from
+# hosted APIs behind provider interfaces (decided in Phase 9).
+fastapi==0.165.0
+uvicorn==0.55.0
+pydantic==2.14.4
+pydantic-settings==2.16.3
+httpx==0.29.0
+
+# test-only
+pytest==9.2.0
