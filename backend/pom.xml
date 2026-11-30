@@ -58,6 +58,15 @@
       <version>${springdoc.version}</version>
     </dependency>
 
+    <!--
+      Phase 4: security. The OAuth2 resource-server module gives a maintained JWT validation filter
+      (signature, expiry, issuer) and Nimbus JOSE for signing, so no token parsing is hand-written.
+    -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
+    </dependency>
+
     <!-- Phase 3: persistence. JPA/Hibernate for the domain model, Flyway owns the schema. -->
     <dependency>
       <groupId>org.springframework.boot</groupId>
@@ -91,6 +100,11 @@
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-data-jpa-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-security-test</artifactId>
       <scope>test</scope>
     </dependency>
     <!--

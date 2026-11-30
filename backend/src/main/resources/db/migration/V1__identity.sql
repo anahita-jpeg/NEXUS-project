@@ -20,7 +20,7 @@ CREATE TABLE refresh_tokens (
     id          uuid        PRIMARY KEY,
     user_id     uuid        NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     -- SHA-256 of the random token. A database leak therefore does not leak usable tokens.
-    token_hash  char(64)    NOT NULL UNIQUE,
+    token_hash  varchar(64) NOT NULL UNIQUE,
     expires_at  timestamptz NOT NULL,
     revoked_at  timestamptz,
     created_at  timestamptz NOT NULL DEFAULT now()

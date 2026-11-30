@@ -22,6 +22,16 @@ import org.springframework.test.context.DynamicPropertySource;
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 public abstract class IntegrationTest {
 
+    @org.springframework.beans.factory.annotation.Value("${local.server.port}")
+    protected int port;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    protected tools.jackson.databind.json.JsonMapper jsonMapper;
+
+    protected TestApi api() {
+        return new TestApi(port, jsonMapper);
+    }
+
     private static EmbeddedPostgres postgres;
 
     static synchronized EmbeddedPostgres postgres() {
@@ -48,5 +58,9 @@ public abstract class IntegrationTest {
         registry.add("spring.datasource.url", () -> postgres().getJdbcUrl("postgres", "postgres"));
         registry.add("spring.datasource.username", () -> "postgres");
         registry.add("spring.datasource.password", () -> "postgres");
+        // Test-only signing key (32+ bytes, base64). Never used outside tests.
+        registry.add("nexus.security.jwt-secret", () -> TEST_JWT_SECRET);
     }
+
+    public static final String TEST_JWT_SECRET = "dGVzdC1vbmx5LWp3dC1zZWNyZXQtZm9yLW5leHVzLWludGVncmF0aW9uLXRlc3Rz";
 }

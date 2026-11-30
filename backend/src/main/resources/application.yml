@@ -47,6 +47,15 @@ server:
 nexus:
   app-name: Nexus
   app-version: ${NEXUS_APP_VERSION:0.1.0-SNAPSHOT}
+  security:
+    # No default on purpose: start-up fails unless a real secret is configured in .env.
+    jwt-secret: ${NEXUS_JWT_SECRET}
+    jwt-issuer: nexus
+    access-token-ttl: 15m
+    refresh-token-ttl: 14d
+    refresh-cookie-secure: ${NEXUS_COOKIE_SECURE:true}
+    max-login-failures: 5
+    login-lockout: 5m
 
 management:
   endpoints:
