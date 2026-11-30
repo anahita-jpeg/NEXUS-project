@@ -1,26 +1,61 @@
+/*
+ * Nexus theme: the ONE place where colours live.
+ *
+ * Components use semantic utilities generated from these tokens (bg-surface, text-fg-muted, border-border,
+ * bg-primary...) and never raw hex values or palette names. Changing the look, or adding dark mode, is then a change
+ * here only. Tailwind v4 turns every `--color-*` variable inside `@theme` into utilities (bg-*, text-*, border-*...).
+ * Spacing, radius and type use Tailwind's default scale (4 px base) so there is nothing to invent per component.
+ */
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+@theme {
+  --color-bg: #f6f7f9;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f1f3f6;
+  --color-border: #e2e5ea;
+  --color-fg: #111827;
+  --color-fg-muted: #5b6472;
+  --color-primary: #4f46e5;
+  --color-primary-hover: #4338ca;
+  --color-primary-fg: #ffffff;
+  --color-primary-soft: #eef2ff;
+  --color-danger: #b91c1c;
+  --color-danger-fg: #ffffff;
+  --color-danger-soft: #fef2f2;
+  --color-success: #047857;
+  --color-success-soft: #ecfdf5;
+  --color-warning: #b45309;
+  --color-warning-soft: #fffbeb;
+
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
+/* Dark mode: the same tokens, different values. Components need no dark: variants. */
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --color-bg: #0b0d12;
+    --color-surface: #141821;
+    --color-surface-muted: #1b2030;
+    --color-border: #2a3142;
+    --color-fg: #e6e8ee;
+    --color-fg-muted: #9aa3b5;
+    --color-primary: #818cf8;
+    --color-primary-hover: #a5b4fc;
+    --color-primary-fg: #0b0d12;
+    --color-primary-soft: #1e1b4b;
+    --color-danger: #f87171;
+    --color-danger-fg: #0b0d12;
+    --color-danger-soft: #2a1215;
+    --color-success: #34d399;
+    --color-success-soft: #0b241c;
+    --color-warning: #fbbf24;
+    --color-warning-soft: #2a1f0b;
   }
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-bg);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
 }

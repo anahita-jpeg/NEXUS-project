@@ -1,5 +1,9 @@
+/*
+ * Root layout: fonts, global styles and the AuthProvider, so every page (public or signed-in) can read the session.
+ */
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { AuthProvider } from "@/components/app/AuthProvider";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -13,17 +17,16 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Nexus",
+  title: { default: "Nexus", template: "%s · Nexus" },
   description: "AI-powered personal knowledge and workflow platform",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html
-      lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
-    >
-      <body className="min-h-full flex flex-col">{children}</body>
+    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
+      <body className="flex min-h-full flex-col">
+        <AuthProvider>{children}</AuthProvider>
+      </body>
     </html>
   );
 }
