@@ -61,6 +61,11 @@ public abstract class IntegrationTest {
         // Test-only signing key (32+ bytes, base64). Never used outside tests.
         registry.add("nexus.security.jwt-secret", () -> TEST_JWT_SECRET);
         registry.add("nexus.documents.storage-root", () -> STORAGE_ROOT.toString());
+        // Background loops are off in tests; tests drive the worker/janitor explicitly for determinism.
+        registry.add("nexus.processing.enabled", () -> "false");
+        registry.add("nexus.ai.vector-cleanup-enabled", () -> "false");
+        registry.add("nexus.ai.service-token", () -> "test-service-token-0123456789abcdef");
+        registry.add("nexus.ai.url", () -> "http://127.0.0.1:1");   // nothing listens: any unmocked call fails fast
     }
 
     /** Uploaded files go to a throwaway directory, never into the real <repo>/storage. */
