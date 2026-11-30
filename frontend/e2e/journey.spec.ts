@@ -146,6 +146,29 @@ test("another user cannot open someone else's workspace", async ({ browser }) =>
   await intruder.close();
 });
 
+test("uploads larger than 10 MB pass through the Next.js proxy (regression)", async ({ page }) => {
+  // Next.js used to cut proxied bodies at 10 MB, which broke 10-20 MB uploads with a 500 (fixed via
+  // proxyClientMaxBodySize). 12 MB of text is enough to cross the old limit.
+  await registerViaUi(page, "Big Upload", uniqueEmail("big"));
+  await page.getByRole("button", { name: "Create your first workspace" }).click();
+  await field(page, "Name").fill("Big files");
+  await page.getByRole("button", { name: "Create workspace" }).click();
+  await page.getByRole("button", { name: "Create a project" }).click();
+  await field(page, "Name").fill("Large");
+  await page.getByRole("button", { name: "Create project" }).click();
+  await page.getByRole("link", { name: /Large/ }).click();
+
+  const twelveMb = Buffer.from("Twelve megabytes of plain text for the proxy regression test. ".repeat(200_000));
+  await page.getByLabel("Choose files to upload").setInputFiles({ name: "large.txt", mimeType: "text/plain", buffer: twelveMb });
+  await expect(page.getByText("large.txt: Uploaded, processing has started.")).toBeVisible({ timeout: 60_000 });
+
+  // Delete straight away so the test does not leave minutes of embedding work behind.
+  const row = page.getByRole("table").getByRole("row", { name: /large\.txt/ });
+  await row.getByRole("button", { name: "Delete" }).click();
+  await row.getByRole("button", { name: "Confirm" }).click();
+  await expect(page.getByRole("table").getByRole("row", { name: /large\.txt/ })).toHaveCount(0);
+});
+
 test("pages fit a phone-sized screen without horizontal scrolling", async ({ browser }) => {
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await phone.newPage();

@@ -12,7 +12,33 @@ import type { NextConfig } from "next";
 
 const backendUrl = process.env.NEXUS_BACKEND_URL ?? "http://127.0.0.1:8080";
 
+/*
+ * Security headers on every response:
+ *  - frame-ancestors 'none' / X-Frame-Options DENY: Nexus cannot be embedded in another site (clickjacking);
+ *  - nosniff: the browser must not guess content types;
+ *  - Referrer-Policy: URLs (which contain workspace/document ids) are not leaked to other origins;
+ *  - Permissions-Policy: no camera/microphone/geolocation for this app.
+ * A full script CSP is not set yet: Next.js inline bootstrap scripts need nonces, which are listed as a
+ * known limitation in docs/SECURITY.md.
+ */
+const securityHeaders = [
+  { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" },
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+];
+
 const nextConfig: NextConfig = {
+  experimental: {
+    // Next.js buffers proxied request bodies in memory and cuts them at 10 MB by default, which silently broke
+    // uploads between 10 and 20 MB (found by a manual 18 MB upload). 22 MB = the backend's multipart limit, so the
+    // backend stays the authority that rejects oversized files with a proper 413.
+    proxyClientMaxBodySize: "22mb",
+  },
+  async headers() {
+    return [{ source: "/:path*", headers: securityHeaders }];
+  },
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
