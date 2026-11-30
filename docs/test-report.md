@@ -2,6 +2,20 @@
 
 Running log of test executions at each checkpoint (newest first).
 
+## 2026-11-30: Phase 11 (frontend) and Phase 12
+| Suite | Result |
+|---|---|
+| Backend `mvn verify` | 3 unit + 60 integration passed (+2 auth tests for the refresh grace period) |
+| Frontend lint / typecheck / build | clean |
+| Playwright in Edge, real stack (`npm run test:e2e`) | 4/4 passed: full journey (register → workspace → project → upload PDF+MD, rejected fake PDF → processing → search → cited answer → off-topic declined → reload keeps session → delete → job monitor → logout guard) with API-level assertions of backend state; validation errors; cross-user isolation; 390 px layout without overflow |
+| Independent UI checklist review | checker calibrated on a planted violation (caught); 1 blocking + 9 minor findings, all fixed |
+
+Bugs found by the browser tests and fixed:
+- **Refresh-token reuse detection logged users out on a fast reload** (an aborted response meant the rotated cookie
+  was never stored). Fixed with a 30 s grace period for *rotated* tokens; V7 records the revocation reason.
+- Explicit logout redirected to `/login?next=<old page>`; now plain `/login`.
+- Test-side: Next.js 16 keeps visited routes mounted but hidden (`<Activity>`), so label queries must filter to visible elements.
+
 ## 2026-11-30: Phases 3–9
 | Suite | Command | Result |
 |---|---|---|

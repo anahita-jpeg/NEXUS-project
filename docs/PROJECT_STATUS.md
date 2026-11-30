@@ -2,8 +2,8 @@
 
 > Read this first when resuming work (human or Claude session). Update it at every checkpoint.
 
-**Current phase:** Phases 3–10 implemented and verified (9 and 10 also live, on the real stack).
-**Next: Phase 11 (frontend integration of the whole journey).**
+**Current phase:** Phases 3–12 implemented and verified (9–11 also live, on the real stack; Phase 12 was an
+evaluation, ADR-0010). **Next: Phase 13 (hardening + test gaps), then Phase 14 (final docs / portfolio).**
 
 ## Completed milestones
 | Phase | Result | Main evidence |
@@ -17,19 +17,22 @@
 | 8 | AI service extraction (pypdf, python-docx, Markdown), sentence-packed chunking, local embeddings (fastembed bge-small, 384-d), Qdrant REST store, grounded answers; Java pipeline + durable vector cleanup | 34 pytest tests, `ProcessingIT` |
 | 9 | Native Qdrant (pinned + checksum-verified), semantic search API with PostgreSQL re-check, calibrated thresholds | `SearchIT` (4), `scripts/e2e_live.py`, ADR-0008/0009 |
 | 10 | Conversations (private), RAG answers with numbered passages, citations validated twice and stored as snapshots, insufficient-evidence handling, nothing persisted on AI failure | `ConversationIT` (7), 8 Claude-provider unit tests, live e2e (24 checks) |
+| 11 | Full web UI (Next.js 16): auth, dashboard, workspace tabs (projects, search, conversations, jobs), project page (upload, live status, retry/re-index/delete/download), chat with citations; theme tokens; shared UI kit | 4 Playwright journeys in Edge against the real stack; independent checklist review (calibrated) |
+| 12 | Redis and Kafka evaluated with measurements; neither adopted | ADR-0010 |
 
 ## Verification (2026-11-30, latest run)
 | Suite | Result |
 |---|---|
-| Backend `mvn verify` | ✅ 3 unit + 58 integration tests (embedded PostgreSQL 18.7) |
+| Backend `mvn verify` | ✅ 3 unit + 60 integration tests (embedded PostgreSQL 18.7) |
+| Browser e2e (`frontend`, `npm run test:e2e`) | ✅ 4/4 in Edge: full journey with backend-state assertions, validation errors, cross-user isolation, phone-width layout |
+| Frontend static checks | ✅ lint, typecheck, production build (all dynamic routes partially prerendered) |
 | AI service `pytest` | ✅ 42 tests (Python 3.14.0 venv) |
 | Live RAG | ✅ real retrieval + extractive provider: "sales increase" → grounded answer citing annual-report.pdf p.1; off-topic question → "could not find", no citations |
 | Native DB | ✅ `nexus_app` (non-superuser) on database `nexus`; Flyway applied V1–V5 |
 | Live stack `scripts/e2e_live.py` | ✅ 16/16: PDF/DOCX/MD processed (4.2 s warm), semantic search without keyword overlap, page/section metadata, isolation, deletion |
 | Threshold calibration | relevant 0.577–0.875; unrelated p90 0.488 (max 0.663); correct passage first 12/12 |
 | Memory (running, idle) | Qdrant 48 MB, AI service 306 MB (model loaded), backend 330 MB; ~1 GB RAM left free with Brave open |
-| Frontend | ✅ lint/typecheck/build (Phase 2; no new UI yet) |
-| **Not yet verified** | Real Claude answers: code path unit-tested with a stubbed SDK only; live use needs the user's key and approval (paid). Browser UI (Phase 11). |
+| **Not yet verified** | Real Claude answers: code path unit-tested with a stubbed SDK only; live use needs the user's key and approval (paid). Firefox/Safari (tests run in Edge/Chromium only). Dark mode visually (tokens exist, not screenshotted). |
 
 ## Decisions made
 ADRs 0001–0007. Additional decisions recorded in code comments, to be written up as ADRs in Phase 9/14:

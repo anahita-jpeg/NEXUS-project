@@ -1,74 +1,77 @@
 # Nexus
 
-**AI-powered personal knowledge and workflow platform.** Upload documents into workspaces and projects,
-let Nexus extract and index them, search them by meaning, and ask questions that are answered with
-citations to your own sources.
+**AI-powered personal knowledge and workflow platform.** Organise documents into workspaces and projects, let Nexus
+extract and index them in the background, search them by meaning, and ask questions answered only from your own
+sources, with citations to the exact document and page.
 
-> **Current state:** Phase 2 (foundation) complete. The three services build, start, pass their tests and
-> talk to each other. Authentication, documents, search and RAG are *not implemented yet*. See
-> [`docs/PROJECT_STATUS.md`](docs/PROJECT_STATUS.md) for exactly what is verified.
+![Chat with cited answers](docs/screenshots/04-chat-citations.png)
 
-## Architecture at a glance
+## What works today (verified, see `docs/test-report.md`)
+- Accounts: registration, login, logout, session restore on reload (rotating HttpOnly refresh cookie), lockout.
+- Workspaces and projects with roles; other users cannot see or reach your data (tested at API and browser level).
+- Uploads of PDF, DOCX, TXT and Markdown, with content-based validation, duplicate detection and safe downloads.
+- Durable background processing: extraction → chunking → embeddings → indexing, with crash recovery, retries with
+  backoff, a job monitor and manual retry/re-index.
+- Semantic search (local embeddings, native Qdrant), re-authorized against PostgreSQL on every hit.
+- Conversations: answers grounded in retrieved passages, validated citations, honest "not found" when evidence is
+  missing. Default answer mode is **extractive** (quotes, free, offline); Claude can be enabled with your own API key.
+- A responsive web UI covering the whole journey (Next.js 16).
+
+## Architecture
 
 ```
-Browser ──► Next.js (3000) ──/api proxy──► Spring Boot (8080) ──► PostgreSQL 18 (5432, source of truth)
-                                                  │
-                                                  └─ service token ─► FastAPI AI service (8000) ──► Qdrant / LLM API (later phases)
+Browser ─► Next.js (3000) ─/api proxy─► Spring Boot (8080) ─► PostgreSQL 18 (source of truth)
+                                              │
+                                              └─ service token ─► FastAPI AI service (8000) ─► Qdrant (6333, native)
+                                                                    (extraction, chunking, local embeddings, answers)
 ```
 
-* **backend/**: Java 21, Spring Boot 4.2, modular monolith (`dev.nexus.*`). The only public API and the only authority on permissions.
-* **ai-service/**: Python 3.14, FastAPI. Internal only (loopback + service token): extraction, chunking, embeddings, RAG.
-* **frontend/**: Next.js 16, React 19, TypeScript, Tailwind 4.
-* **docs/**: [architecture](docs/ARCHITECTURE.md), [database](docs/DATABASE.md), [security](docs/SECURITY.md),
-  [API](docs/API.md), [ADRs](docs/adr/), [troubleshooting](docs/troubleshooting.md).
+| Part | Tech | Role |
+|---|---|---|
+| `backend/` | Java 21, Spring Boot 4.2, JPA, Flyway, Spring Security | The only public API; owns users, permissions, data, the job queue |
+| `ai-service/` | Python 3.14, FastAPI, pypdf, python-docx, fastembed (ONNX) | Internal AI work; never makes authorization decisions |
+| `frontend/` | Next.js 16, React 19, TypeScript, Tailwind 4 | The web app |
+| Qdrant | native Windows binary | Vectors + filter ids only (rebuildable from PostgreSQL) |
 
-## Prerequisites (Windows 11)
+Read more: [architecture](docs/ARCHITECTURE.md) · [database](docs/DATABASE.md) · [security](docs/SECURITY.md) ·
+[API](docs/API.md) · [decisions (ADRs)](docs/adr/) · [status](docs/PROJECT_STATUS.md) · [troubleshooting](docs/troubleshooting.md)
 
-| Tool | Version used |
-|---|---|
-| JDK | Temurin 21 (`JAVA_HOME` set) |
-| Maven | 3.9.x |
-| Node.js / npm | 22.x / 11.x |
-| Python | 3.14 (official CPython; **use its full path**, see below) |
-| PostgreSQL | 18, native Windows service on 5432 (needed from Phase 3) |
-| Docker Desktop | only from Phase 9 (Qdrant); keep it closed otherwise |
+## Prerequisites (Windows 11, 8 GB RAM is enough)
+JDK 21, Maven 3.9, Node 22, Python 3.14 (official CPython; always use its full path), PostgreSQL 18 (native service).
+No Docker needed.
 
-## First-time setup (PowerShell, from the repository root)
+## First-time setup (PowerShell, repo root)
 
 ```powershell
-# 1. Configuration: copy the template, then edit .env locally (never commit it)
-Copy-Item .env.example .env
-#    Generate a service token and paste it into NEXUS_AI_SERVICE_TOKEN:
-$b = New-Object byte[] 48; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)
-
-# 2. AI service venv: use the official Python explicitly (`python` on PATH may be MSYS2)
+Copy-Item .env.example .env                       # then fill in secrets locally (see comments in the file)
+.\scripts\setup-database.ps1                      # creates database `nexus` + least-privilege role (asks for the postgres password)
 & "$env:LOCALAPPDATA\Programs\Python\Python314\python.exe" -m venv ai-service\.venv
 ai-service\.venv\Scripts\python.exe -m pip install -r ai-service\requirements.txt
-
-# 3. Frontend dependencies
+.\scripts\install-qdrant.ps1                      # native Qdrant, checksum-verified
 npm --prefix frontend ci
-
-# 4. Check everything
 .\scripts\check-environment.ps1
 ```
 
 ## Run
 
 ```powershell
-.\scripts\start-nexus.ps1                    # backend + AI service + frontend; waits for health checks
-.\scripts\start-nexus.ps1 -Only backend,ai   # start only what you need (saves RAM)
+.\scripts\start-nexus.ps1                 # Qdrant, AI service, backend, frontend (dev); waits for health checks
+.\scripts\start-nexus.ps1 -Only qdrant,ai,backend   # start only what you need (RAM)
 .\scripts\stop-nexus.ps1
 ```
-
-Then open http://127.0.0.1:3000 (it shows live backend connectivity) or the API docs at
-http://127.0.0.1:8080/swagger-ui.html. Logs go to `logs/`.
+Open http://127.0.0.1:3000. The first document embeds slowly (~20 s) while the model downloads/loads once.
 
 ## Test
 
 ```powershell
-cd backend;    mvn verify                                  # Spring context + HTTP smoke tests
-cd ai-service; .venv\Scripts\python.exe -m pytest          # service-token boundary tests
+cd backend;    mvn verify                                   # 3 unit + 60 integration tests (embedded PostgreSQL)
+cd ai-service; .venv\Scripts\python.exe -m pytest           # 42 tests
 cd frontend;   npm run lint; npm run typecheck; npm run build
+# With the stack running (frontend as production server: npm run build && npm start):
+cd frontend;   npm run test:e2e                             # browser journeys in Edge (Playwright)
+ai-service\.venv\Scripts\python.exe scripts\e2e_live.py     # API-level live check of the whole stack
 ```
 
-Manual API calls: open `docs/http/foundation.http` in VS Code with the REST Client extension.
+## Optional: answers written by Claude (paid)
+Set `NEXUS_LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY=...` in `.env` (never commit it). The default model is
+`claude-opus-5-5`; set `NEXUS_ANTHROPIC_MODEL` to `claude-sonnet-5-5` or `claude-haiku-5-5` for lower cost.
