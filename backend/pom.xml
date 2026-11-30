@@ -112,6 +112,13 @@
       (binaries downloaded from Maven Central, no Docker, no superuser password needed).
       This keeps tests hermetic and runnable on a fresh clone. See docs/adr/0007.
     -->
+    <!-- Enforces the modular-monolith dependency rules (docs/ARCHITECTURE.md §2) as a unit test. -->
+    <dependency>
+      <groupId>com.tngtech.archunit</groupId>
+      <artifactId>archunit-junit5</artifactId>
+      <version>1.5.1</version>
+      <scope>test</scope>
+    </dependency>
     <dependency>
       <groupId>io.zonky.test</groupId>
       <artifactId>embedded-postgres</artifactId>
