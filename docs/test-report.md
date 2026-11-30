@@ -2,6 +2,24 @@
 
 Running log of test executions at each checkpoint (newest first).
 
+## 2026-11-30: Phase 13 (hardening)
+| Suite | Result |
+|---|---|
+| Backend `mvn verify` | 12 unit (8 ArchUnit module rules, rate limiter, JWT config) + 61 integration passed |
+| Frontend unit (`npm test`, Vitest) | 13 passed (API client refresh/retry/single-flight, open-redirect guard) |
+| Frontend lint / typecheck / build | clean |
+| Playwright in Edge, real stack | 5/5 passed (new: 12 MB upload through the proxy) |
+| Live API check `scripts/e2e_live.py` | all passed |
+| AI service pytest | 42 passed |
+
+Tests proven to fail on the defect they guard against (planted, then removed):
+- ArchUnit: a workspace class importing a document class → `workspaceDoesNotKnowWhatIsInsideIt` failed.
+- Vitest: single-flight refresh removed from `api.ts` → "shares ONE refresh between parallel requests" failed.
+
+Bug found and fixed: **uploads between 10 and 20 MB failed with HTTP 500 through the UI**. Next.js cut proxied
+bodies at 10 MB; a manual 18 MB upload exposed it (direct-to-backend: 201). Fixed with `proxyClientMaxBodySize: 22mb`;
+regression test added.
+
 ## 2026-11-30: Phase 11 (frontend) and Phase 12
 | Suite | Result |
 |---|---|

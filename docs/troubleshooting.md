@@ -18,3 +18,10 @@
 | Next.js warns about `turbopack.root` / lockfiles | Stray `C:\Users\bhalm\package-lock.json` | Already pinned in `next.config.ts` |
 | PowerShell shows `NativeCommandError` for java/mvn/npm output | Windows PowerShell 5.1 wraps stderr lines as errors | Check the real exit code (`$LASTEXITCODE`), not the red text |
 | Laptop slows down / swaps | Too many services + browser tabs | Start only what you need (`-Only`), close Docker Desktop, close tabs |
+| `mvn verify`: "Unable to rename … nexus-backend-*.jar" | The running backend holds its jar open (Windows file lock) | `.\scripts\stop-nexus.ps1 -Only backend`, then build |
+| Frontend stuck on "Loading…" after a rebuild | An old `next start` still owns port 3000 and serves the previous build's HTML (its JS chunks no longer exist) | Stop the process listening on 3000 (`check-ports.ps1` shows the pid), then `npm start` |
+| Upload > 10 MB fails with 500 only through the UI | Next.js proxy body limit (default 10 MB) | Already set: `experimental.proxyClientMaxBodySize: "22mb"` in `next.config.ts` |
+| Logged out after a quick reload | (fixed) refresh-token reuse detection; now a 30 s grace period for rotated tokens | Update to V7+ |
+| `java`/`javac` "illegal character '﻿'" | A file written by PowerShell with a UTF-8 BOM | Write with `New-Object Text.UTF8Encoding($false)` or an editor |
+| Qdrant payload index creation fails with "os error 3" | Storage path too long for Windows MAX_PATH (deep OneDrive path) | Storage now defaults to `%LOCALAPPDATA%\Nexus\qdrant`; the AI service repairs missing indexes |
+| Playwright: `getByLabel` matches two fields | Next.js 16 keeps visited routes mounted but hidden (`<Activity>`) | Use `field()` from `e2e/helpers.ts` (visible elements only) |

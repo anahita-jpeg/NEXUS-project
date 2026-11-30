@@ -62,9 +62,16 @@ Every control below is implemented and has an automated test unless marked other
 - Actuator exposes only `health` and `info`; Swagger UI can be switched off with `NEXUS_API_DOCS_ENABLED=false`.
 - The Qdrant installer pins version and SHA-256.
 
+## Abuse limits and response headers
+| Control | Test |
+|---|---|
+| Per-user sliding-window rate limits: search 60/min, ask 20/min → 429 with `Retry-After` | `RateLimiterTest`, `SearchIT.searchIsRateLimited…` |
+| Frontend security headers: `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy` | verified with an HTTP check (Phase 13) |
+
 ## Known limitations (not done)
-- Login throttling and lockout are per process (no shared store), so they do not span multiple backend instances.
+- Login lockout and rate limits are per process (no shared store), so they do not span multiple backend instances (ADR-0010).
 - No CSRF tokens: state changes need a bearer token, and refresh/logout rely on SameSite=Strict.
-- No rate limiting on search/answer endpoints yet.
+- No full script Content-Security-Policy yet (Next.js inline bootstrap scripts need per-request nonces).
+- No automated dependency vulnerability scanning in CI (`npm audit` reports 0 issues as of 2026-11-30; Maven/pip not scanned).
 - The service token is a shared secret, not mTLS.
 - Real LLM behaviour against adversarial documents has not been tested live (needs a paid key).

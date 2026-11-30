@@ -2,8 +2,8 @@
 
 > Read this first when resuming work (human or Claude session). Update it at every checkpoint.
 
-**Current phase:** Phases 3–12 implemented and verified (9–11 also live, on the real stack; Phase 12 was an
-evaluation, ADR-0010). **Next: Phase 13 (hardening + test gaps), then Phase 14 (final docs / portfolio).**
+**Current phase:** Phases 3–13 implemented and verified (9–13 also live, on the real stack; Phase 12 was an
+evaluation, ADR-0010). **Next: Phase 14 (final documentation, fresh-setup walkthrough, portfolio material).**
 
 ## Completed milestones
 | Phase | Result | Main evidence |
@@ -19,12 +19,14 @@ evaluation, ADR-0010). **Next: Phase 13 (hardening + test gaps), then Phase 14 (
 | 10 | Conversations (private), RAG answers with numbered passages, citations validated twice and stored as snapshots, insufficient-evidence handling, nothing persisted on AI failure | `ConversationIT` (7), 8 Claude-provider unit tests, live e2e (24 checks) |
 | 11 | Full web UI (Next.js 16): auth, dashboard, workspace tabs (projects, search, conversations, jobs), project page (upload, live status, retry/re-index/delete/download), chat with citations; theme tokens; shared UI kit | 4 Playwright journeys in Edge against the real stack; independent checklist review (calibrated) |
 | 12 | Redis and Kafka evaluated with measurements; neither adopted | ADR-0010 |
+| 13 | Hardening: per-user rate limits (429 + Retry-After), ArchUnit module-boundary rules, frontend security headers, 22 MB proxy body limit fix, frontend unit tests | `RateLimiterTest`, `ModuleBoundariesTest` (8), Vitest (13), Playwright 5/5; each new guard proven to fail on a planted defect |
 
 ## Verification (2026-11-30, latest run)
 | Suite | Result |
 |---|---|
-| Backend `mvn verify` | ✅ 3 unit + 60 integration tests (embedded PostgreSQL 18.7) |
-| Browser e2e (`frontend`, `npm run test:e2e`) | ✅ 4/4 in Edge: full journey with backend-state assertions, validation errors, cross-user isolation, phone-width layout |
+| Backend `mvn verify` | ✅ 12 unit + 61 integration tests (embedded PostgreSQL 18.7) |
+| Frontend unit (`npm test`) | ✅ 13 Vitest tests |
+| Browser e2e (`frontend`, `npm run test:e2e`) | ✅ 5/5 in Edge: full journey with backend-state assertions, validation errors, cross-user isolation, >10 MB upload via proxy, phone-width layout |
 | Frontend static checks | ✅ lint, typecheck, production build (all dynamic routes partially prerendered) |
 | AI service `pytest` | ✅ 42 tests (Python 3.14.0 venv) |
 | Live RAG | ✅ real retrieval + extractive provider: "sales increase" → grounded answer citing annual-report.pdf p.1; off-topic question → "could not find", no citations |
