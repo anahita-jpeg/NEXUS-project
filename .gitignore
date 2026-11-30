@@ -25,6 +25,10 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
+# ---- Downloaded models and tools (re-downloadable, large) ----
+ai-service/.models/
+tools/
+
 # ---- Runtime data (uploads, local vector data, logs) ----
 storage/*
 !storage/.gitkeep
