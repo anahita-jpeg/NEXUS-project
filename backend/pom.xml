@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Nexus backend build definition.
+
+  The Spring Boot parent POM manages the versions of every Spring/Jackson/Hibernate/JUnit
+  dependency so they are known to work together ("dependency management"). That is why
+  most dependencies below have no <version>: pinning them ourselves would risk mixing
+  incompatible library versions.
+
+  Dependencies are added phase by phase (see docs/PROJECT_STATUS.md). Phase 2 only needs
+  a web layer, health checks, validation and OpenAPI generation. JPA/Flyway/PostgreSQL arrive
+  in Phase 3 and Spring Security in Phase 4, so that each one is introduced together with
+  the tests that prove it works.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-parent</artifactId>
+    <version>4.2.0</version>
+    <relativePath/>
+  </parent>
+
+  <groupId>dev.nexus</groupId>
+  <artifactId>nexus-backend</artifactId>
+  <version>0.1.0-SNAPSHOT</version>
+  <name>nexus-backend</name>
+  <description>Nexus modular-monolith backend: identity, workspaces, documents, processing, knowledge, conversations</description>
+
+  <properties>
+    <java.version>21</java.version>
+    <!-- springdoc is not managed by the Boot parent; 3.x is the line built for Spring Boot 4. -->
+    <springdoc.version>3.2.1</springdoc.version>
+  </properties>
+
+  <dependencies>
+    <!-- Spring MVC + embedded Tomcat + Jackson: the REST layer. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-webmvc</artifactId>
+    </dependency>
+    <!-- Bean Validation (Hibernate Validator) for @Valid request DTOs. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-validation</artifactId>
+    </dependency>
+    <!-- /actuator/health, /actuator/info, metrics. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-actuator</artifactId>
+    </dependency>
+    <!-- Generates the OpenAPI document at /v3/api-docs and serves Swagger UI. -->
+    <dependency>
+      <groupId>org.springdoc</groupId>
+      <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+      <version>${springdoc.version}</version>
+    </dependency>
+
+    <!-- Test: JUnit 5, AssertJ, Mockito, MockMvc support for Spring MVC. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-webmvc-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-actuator-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <!--
+        Mockito instruments classes through a Java agent. Newer JDKs warn (and will later refuse)
+        when an agent is attached dynamically at runtime, so we attach it explicitly at JVM start:
+        `properties` exposes each dependency's jar path as a property, e.g. ${org.mockito:mockito-core:jar}.
+      -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-dependency-plugin</artifactId>
+        <executions>
+          <execution>
+            <goals><goal>properties</goal></goals>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <argLine>-javaagent:${org.mockito:mockito-core:jar} -Xshare:off -Xmx512m</argLine>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+        <configuration>
+          <!--
+            `mvn spring-boot:run` forks a JVM with these flags. The laptop has ~7 GB RAM and
+            often <1 GB free, so we cap the heap and use the low-overhead Serial GC.
+            Revisit with measurements if the heap proves too small once Hibernate is added.
+          -->
+          <jvmArguments>-Xms128m -Xmx384m -XX:+UseSerialGC -XX:TieredStopAtLevel=1</jvmArguments>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>

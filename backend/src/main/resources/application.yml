@@ -1,0 +1,55 @@
+# Nexus backend configuration.
+#
+# Values use ${ENV_VAR:default} so the same file works for local development and for deployment;
+# real secrets are NEVER written here. They come from environment variables (see /.env.example).
+
+spring:
+  application:
+    name: nexus-backend
+  threads:
+    virtual:
+      # Java 21 virtual threads: each request gets a cheap virtual thread instead of a pooled
+      # platform thread, so blocking calls (JDBC, calls to the AI service) are cheaper.
+      enabled: true
+
+server:
+  port: ${NEXUS_BACKEND_PORT:8080}
+  # Bind to loopback in local development: only this machine (and the Next.js dev proxy) can reach it.
+  address: ${NEXUS_BACKEND_BIND:127.0.0.1}
+  error:
+    # Never send stack traces or exception messages to clients.
+    include-stacktrace: never
+    include-message: never
+  shutdown: graceful
+
+nexus:
+  app-name: Nexus
+  app-version: ${NEXUS_APP_VERSION:0.1.0-SNAPSHOT}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # Only expose what is needed; /actuator/env or /heapdump would leak configuration.
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true   # adds /actuator/health/liveness and /actuator/health/readiness
+      show-details: never
+
+springdoc:
+  # Useful in development; set NEXUS_API_DOCS_ENABLED=false in production.
+  api-docs:
+    enabled: ${NEXUS_API_DOCS_ENABLED:true}
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: ${NEXUS_API_DOCS_ENABLED:true}
+    path: /swagger-ui.html
+  # Only document our own versioned API, not actuator internals.
+  paths-to-match: /api/**
+
+logging:
+  level:
+    root: INFO
+    dev.nexus: DEBUG
