@@ -110,6 +110,29 @@ def main() -> int:
     check(client.post(f"{API}/workspaces/{ws}/search", json={"query": "revenue", "projectIds": [str(uuid.uuid4())]},
                       headers=alice).status_code == 404, "unknown/foreign projectId filter is rejected (404)")
 
+    print("== Conversations: grounded answers with real retrieval + the configured answer provider")
+    conv = client.post(f"{API}/workspaces/{ws}/conversations", json={}, headers=alice).json()["id"]
+    ex = client.post(f"{API}/conversations/{conv}/messages", headers=alice,
+                     json={"content": "How much did sales increase last year?"})
+    check(ex.status_code == 201, f"ask -> 201 ({ex.status_code})")
+    answer = ex.json()["answer"]
+    print(f"     provider={answer['provider']} grounded={answer['grounded']}\n     answer: {answer['content'][:160]!r}")
+    check(answer["grounded"] is True and "12 percent" in answer["content"], "answer is grounded and contains the fact")
+    cites = answer["citations"]
+    check(len(cites) >= 1 and cites[0]["documentName"] == "annual-report.pdf" and cites[0]["page"] == 1,
+          f"citation points to annual-report.pdf page 1 ({[(c['documentName'], c['page']) for c in cites]})")
+    check(all(f"[{c['ref']}]" in answer["content"] for c in cites), "every citation's [n] marker appears in the answer")
+    off_topic = client.post(f"{API}/conversations/{conv}/messages", headers=alice,
+                            json={"content": "What is the boiling point of mercury?"}).json()["answer"]
+    check(off_topic["grounded"] is False and off_topic["citations"] == [],
+          f"insufficient evidence is reported, not invented ({off_topic['content'][:80]!r})")
+    detail = client.get(f"{API}/conversations/{conv}", headers=alice).json()
+    check(len(detail["messages"]) == 4 and detail["conversation"]["title"].startswith("How much did sales"),
+          "conversation history persisted (4 messages, auto title)")
+    check(client.get(f"{API}/conversations/{conv}", headers=bob).status_code == 404, "Bob cannot read Alice's conversation")
+    check(client.post(f"{API}/conversations/{conv}/messages", headers=bob, json={"content": "hi"}).status_code == 404,
+          "Bob cannot post into Alice's conversation")
+
     print("== Deletion removes knowledge")
     client.delete(f"{API}/documents/{doc_ids['garden.md']}", headers=alice)
     after = client.post(f"{API}/workspaces/{ws}/search", json={"query": "How much sun do tomatoes require?"}, headers=alice).json()
