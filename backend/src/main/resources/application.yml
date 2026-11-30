@@ -66,6 +66,27 @@ nexus:
     # Relative paths resolve against the backend's working directory (backend/), i.e. <repo>/storage.
     storage-root: ${NEXUS_STORAGE_ROOT:../storage}
     max-file-size: 20MB
+  processing:
+    enabled: ${NEXUS_PROCESSING_ENABLED:true}
+    concurrency: ${NEXUS_PROCESSING_CONCURRENCY:1}
+    poll-interval: 2s
+    lease: 5m
+    max-attempts: 3
+    backoff-base: 15s
+    backoff-max: 10m
+  ai:
+    url: ${NEXUS_AI_SERVICE_URL:http://127.0.0.1:8000}
+    service-token: ${NEXUS_AI_SERVICE_TOKEN}
+    connect-timeout: 3s
+    read-timeout: 180s          # generous: extraction of a large PDF or an LLM answer can take a while
+    chunk-size: 1200            # characters; see ai-service/app/chunking.py for the reasoning
+    chunk-overlap: 200
+    embed-batch-size: 32
+    search-min-score: 0.45
+    rag-min-score: 0.55
+    rag-top-k: 6
+    vector-cleanup-enabled: true
+    vector-cleanup-interval: 30s
 
 management:
   endpoints:

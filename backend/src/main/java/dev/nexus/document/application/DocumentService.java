@@ -155,7 +155,7 @@ public class DocumentService {
     public void delete(UUID userId, UUID documentId) {
         Document doc = requireDocument(userId, documentId, WorkspaceRole.EDITOR);
         documents.delete(doc);
-        cleanup.afterCommit(List.of(doc.getId()), List.of(doc.getStorageKey()));
+        cleanup.scheduleCleanup(List.of(doc.getId()), List.of(doc.getStorageKey()));
     }
 
     /** Loads a document and checks workspace access; 404 when missing or not accessible. */

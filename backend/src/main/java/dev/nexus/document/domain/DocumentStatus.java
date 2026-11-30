@@ -23,7 +23,8 @@ public enum DocumentStatus {
     public boolean canTransitionTo(DocumentStatus next) {
         return switch (this) {
             case UPLOADED -> next == QUEUED;
-            case QUEUED -> next == PROCESSING;
+            // QUEUED -> FAILED: a job that exhausted its attempts in a crash before reaching PROCESSING.
+            case QUEUED -> next == PROCESSING || next == FAILED;
             case PROCESSING -> next == EXTRACTING || next == FAILED || next == QUEUED;
             case EXTRACTING -> next == CHUNKING || next == FAILED || next == QUEUED;
             case CHUNKING -> next == EMBEDDING || next == FAILED || next == QUEUED;

@@ -1,5 +1,5 @@
 /*
- * Removes data that lives OUTSIDE PostgreSQL (stored files, and vectors via DocumentsPurged) when documents are
+ * Removes data that lives OUTSIDE PostgreSQL (stored files; vectors via the DocumentsDeleting event) when documents are
  * deleted, directly or through a project/workspace deletion.
  *
  * Why after commit: if we deleted files first and the database transaction then rolled back, the rows would point at
@@ -11,7 +11,7 @@
  */
 package dev.nexus.document.application;
 
-import dev.nexus.document.application.DocumentEvents.DocumentsPurged;
+import dev.nexus.document.application.DocumentEvents.DocumentsDeleting;
 import dev.nexus.document.persistence.DocumentRepository;
 import dev.nexus.project.application.ProjectService.ProjectDeletionRequested;
 import dev.nexus.workspace.application.WorkspaceService.WorkspaceDeletionRequested;
@@ -38,24 +38,24 @@ public class DocumentCleanup {
 
     @EventListener
     void onWorkspaceDeletion(WorkspaceDeletionRequested event) {
-        afterCommit(documents.findIdsByWorkspace(event.workspaceId()), documents.findStorageKeysByWorkspace(event.workspaceId()));
+        scheduleCleanup(documents.findIdsByWorkspace(event.workspaceId()), documents.findStorageKeysByWorkspace(event.workspaceId()));
     }
 
     @EventListener
     void onProjectDeletion(ProjectDeletionRequested event) {
-        afterCommit(documents.findIdsByProject(event.projectId()), documents.findStorageKeysByProject(event.projectId()));
+        scheduleCleanup(documents.findIdsByProject(event.projectId()), documents.findStorageKeysByProject(event.projectId()));
     }
 
     /** Must be called inside an active transaction. */
-    public void afterCommit(List<UUID> documentIds, List<String> storageKeys) {
+    public void scheduleCleanup(List<UUID> documentIds, List<String> storageKeys) {
         if (documentIds.isEmpty() && storageKeys.isEmpty()) {
             return;
         }
+        events.publishEvent(new DocumentsDeleting(List.copyOf(documentIds)));   // in-transaction: durable vector cleanup
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
                 storageKeys.forEach(storage::delete);
-                events.publishEvent(new DocumentsPurged(List.copyOf(documentIds)));
             }
         });
     }
