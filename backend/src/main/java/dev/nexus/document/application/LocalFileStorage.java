@@ -29,7 +29,7 @@ public class LocalFileStorage implements StorageService {
     private final Path tmp;
 
     public LocalFileStorage(DocumentProperties props) {
-        this.root = props.storageRoot().toAbsolutePath().normalize();
+        this.root = props.storageRootPath().toAbsolutePath().normalize();
         this.tmp = root.resolve(".tmp");
         try {
             Files.createDirectories(tmp);
