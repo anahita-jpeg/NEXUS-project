@@ -8,8 +8,8 @@
   .\scripts\stop-nexus.ps1 -Only frontend
 #>
 param(
-    [ValidateSet('backend', 'ai', 'frontend')]
-    [string[]]$Only = @('backend', 'ai', 'frontend')
+    [ValidateSet('qdrant', 'backend', 'ai', 'frontend')]
+    [string[]]$Only = @('qdrant', 'backend', 'ai', 'frontend')
 )
 $root = Split-Path -Parent $PSScriptRoot
 $pidFile = Join-Path $root 'logs\nexus.pids.json'

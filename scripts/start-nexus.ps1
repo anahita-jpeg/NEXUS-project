@@ -6,15 +6,15 @@
   Loads <repo>/.env into the process environment so every service gets the same configuration.
   Logs go to <repo>/logs/<service>.log; PIDs go to logs/nexus.pids.json for stop-nexus.ps1.
 .PARAMETER Only
-  Any of: backend, ai, frontend.
+  Any of: qdrant, ai, backend, frontend (dependencies are started first).
 .PARAMETER Build
   Rebuild the backend jar first (mvn package). It is rebuilt automatically when missing.
 .EXAMPLE
   .\scripts\start-nexus.ps1 -Only backend,ai
 #>
 param(
-    [ValidateSet('backend', 'ai', 'frontend')]
-    [string[]]$Only = @('backend', 'ai', 'frontend'),
+    [ValidateSet('qdrant', 'backend', 'ai', 'frontend')]
+    [string[]]$Only = @('qdrant', 'ai', 'backend', 'frontend'),
     [switch]$Build
 )
 $ErrorActionPreference = 'Stop'
@@ -40,9 +40,13 @@ if (Test-Path $pidFile) {
 }
 
 function Start-Service-Process($name, $file, $arguments, $workDir) {
-    $proc = Start-Process -FilePath $file -ArgumentList $arguments -WorkingDirectory $workDir `
-        -RedirectStandardOutput (Join-Path $logs "$name.log") -RedirectStandardError (Join-Path $logs "$name.err.log") `
-        -WindowStyle Hidden -PassThru
+    $options = @{
+        FilePath = $file; WorkingDirectory = $workDir; WindowStyle = 'Hidden'; PassThru = $true
+        RedirectStandardOutput = (Join-Path $logs "$name.log"); RedirectStandardError = (Join-Path $logs "$name.err.log")
+    }
+    # Start-Process rejects an empty -ArgumentList, so only pass it when there are arguments.
+    if ($arguments -and $arguments.Count -gt 0) { $options.ArgumentList = $arguments }
+    $proc = Start-Process @options
     $pids[$name] = $proc.Id
     Write-Host "started $name (pid $($proc.Id))"
 }
@@ -58,8 +62,25 @@ function Wait-Http($name, $url, $timeoutSeconds) {
     Write-Warning "$name did not become healthy within ${timeoutSeconds}s. See logs\$name.log and logs\$name.err.log"
 }
 
+if ('qdrant' -in $Only) {
+    $exe = "$root\tools\qdrant\bin\qdrant.exe"
+    if (-not (Test-Path $exe)) { throw "Qdrant is not installed. Run .\scripts\install-qdrant.ps1 first." }
+    # Storage lives OUTSIDE the repo/OneDrive on purpose: (1) OneDrive syncing live database files can corrupt
+    # them; (2) the deep OneDrive path plus Qdrant's nested segment paths exceeded Windows' 260-character
+    # MAX_PATH, which made payload-index creation fail ("os error 3"). Override with NEXUS_QDRANT_DATA.
+    $data = if ($env:NEXUS_QDRANT_DATA) { $env:NEXUS_QDRANT_DATA } else { "$env:LOCALAPPDATA\Nexus\qdrant" }
+    New-Item -ItemType Directory -Force "$data\storage", "$data\snapshots" | Out-Null
+    # Qdrant reads QDRANT__SECTION__KEY environment variables; the child process inherits them.
+    $env:QDRANT__SERVICE__HOST = '127.0.0.1'      # loopback only: never reachable from the LAN
+    $env:QDRANT__SERVICE__HTTP_PORT = '6333'
+    $env:QDRANT__SERVICE__GRPC_PORT = '6334'
+    $env:QDRANT__STORAGE__STORAGE_PATH = "$data\storage"
+    $env:QDRANT__STORAGE__SNAPSHOTS_PATH = "$data\snapshots"
+    $env:QDRANT__TELEMETRY_DISABLED = 'true'
+    Start-Service-Process 'qdrant' $exe @() $data
+}
 if ('backend' -in $Only) {
-    $jar = Get-ChildItem "$root\backend\target\nexus-backend-*.jar" -ErrorAction SilentlyContinue | Select-Object -First 1
+    $jar =Get-ChildItem "$root\backend\target\nexus-backend-*.jar" -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($Build -or -not $jar) {
         Write-Host 'building backend jar (tests are run separately with mvn verify)...'
         Push-Location "$root\backend"; try { mvn -q -B -DskipTests package } finally { Pop-Location }
@@ -77,6 +98,7 @@ if ('frontend' -in $Only) {
 }
 $pids | ConvertTo-Json | Set-Content -Encoding utf8 $pidFile
 
+if ('qdrant' -in $Only)   { Wait-Http 'qdrant'   'http://127.0.0.1:6333/readyz' 60 }
 if ('backend' -in $Only)  { Wait-Http 'backend'  'http://127.0.0.1:8080/actuator/health' 90 }
 if ('ai' -in $Only)       { Wait-Http 'ai'       'http://127.0.0.1:8000/health' 30 }
 if ('frontend' -in $Only) { Wait-Http 'frontend' 'http://127.0.0.1:3000/' 90 }
