@@ -33,6 +33,12 @@ spring:
   mvc:
     problemdetails:
       enabled: true
+  servlet:
+    multipart:
+      # Slightly above nexus.documents.max-file-size, so our own check produces the clear 413 message.
+      max-file-size: 21MB
+      max-request-size: 22MB
+      file-size-threshold: 0   # spool uploads to disk immediately; never buffer whole files in the heap
 
 server:
   port: ${NEXUS_BACKEND_PORT:8080}
@@ -56,6 +62,10 @@ nexus:
     refresh-cookie-secure: ${NEXUS_COOKIE_SECURE:true}
     max-login-failures: 5
     login-lockout: 5m
+  documents:
+    # Relative paths resolve against the backend's working directory (backend/), i.e. <repo>/storage.
+    storage-root: ${NEXUS_STORAGE_ROOT:../storage}
+    max-file-size: 20MB
 
 management:
   endpoints:

@@ -42,6 +42,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(ApiException.class)
     ResponseEntity<ProblemDetail> handleApi(ApiException ex, HttpServletRequest request) {
         ProblemDetail problem = problem(ex.status(), ex.title(), ex.getMessage(), request);
+        ex.properties().forEach(problem::setProperty);
         return ResponseEntity.status(ex.status()).body(problem);
     }
 

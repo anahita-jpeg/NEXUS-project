@@ -60,6 +60,18 @@ public abstract class IntegrationTest {
         registry.add("spring.datasource.password", () -> "postgres");
         // Test-only signing key (32+ bytes, base64). Never used outside tests.
         registry.add("nexus.security.jwt-secret", () -> TEST_JWT_SECRET);
+        registry.add("nexus.documents.storage-root", () -> STORAGE_ROOT.toString());
+    }
+
+    /** Uploaded files go to a throwaway directory, never into the real <repo>/storage. */
+    public static final java.nio.file.Path STORAGE_ROOT = createStorageRoot();
+
+    private static java.nio.file.Path createStorageRoot() {
+        try {
+            return java.nio.file.Files.createTempDirectory("nexus-test-storage");
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     public static final String TEST_JWT_SECRET = "dGVzdC1vbmx5LWp3dC1zZWNyZXQtZm9yLW5leHVzLWludGVncmF0aW9uLXRlc3Rz";

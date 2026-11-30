@@ -15,11 +15,22 @@ public class ApiException extends RuntimeException {
 
     private final HttpStatus status;
     private final String title;
+    /** Extra machine-readable fields for the problem body (e.g. the id of an existing duplicate). */
+    private final java.util.Map<String, Object> properties = new java.util.LinkedHashMap<>();
 
     public ApiException(HttpStatus status, String title, String detail) {
         super(detail);
         this.status = status;
         this.title = title;
+    }
+
+    public ApiException with(String key, Object value) {
+        properties.put(key, value);
+        return this;
+    }
+
+    public java.util.Map<String, Object> properties() {
+        return properties;
     }
 
     public HttpStatus status() {
