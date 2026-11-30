@@ -120,10 +120,35 @@ class AuthIT extends IntegrationTest {
         assertThat(rotated).isNotBlank().isNotEqualTo(s.refreshCookie());
         assertThat(first.headers().getFirst("Set-Cookie")).contains("HttpOnly").contains("SameSite=Strict").contains("Path=/api/v1/auth");
 
-        // Replaying the OLD token = suspected theft: rejected, and the rotated token is revoked too.
+        // Replaying the OLD token after the grace period = suspected theft: rejected, and the rotated token is revoked too.
+        jdbc.update("update refresh_tokens set revoked_at = now() - interval '2 minutes' where token_hash = ?",
+                dev.nexus.identity.application.TokenService.hash(s.refreshCookie()));
         assertThat(api().call(HttpMethod.POST, "/api/v1/auth/refresh", null, null, cookie1).status()).isEqualTo(401);
         assertThat(api().call(HttpMethod.POST, "/api/v1/auth/refresh", null, null,
                 Map.of("Cookie", "nexus_refresh=" + rotated)).status()).isEqualTo(401);
+    }
+
+    @Test
+    void justRotatedTokenPresentedAgainIsABenignRaceNotTheft() {
+        // A page reload aborted the response that carried the rotated cookie, so the browser sends the old one again.
+        TestApi.Session s = api().newUser();
+        Map<String, String> oldCookie = Map.of("Cookie", "nexus_refresh=" + s.refreshCookie());
+        TestApi.Response first = api().call(HttpMethod.POST, "/api/v1/auth/refresh", null, null, oldCookie);
+        assertThat(first.status()).isEqualTo(200);
+
+        TestApi.Response again = api().call(HttpMethod.POST, "/api/v1/auth/refresh", null, null, oldCookie);
+        assertThat(again.status()).isEqualTo(200);
+        // Nothing was revoked: the token from the first refresh still works.
+        assertThat(api().call(HttpMethod.POST, "/api/v1/auth/refresh", null, null,
+                Map.of("Cookie", "nexus_refresh=" + first.cookie("nexus_refresh"))).status()).isEqualTo(200);
+    }
+
+    @Test
+    void aTokenRevokedByLogoutIsNeverGivenGrace() {
+        TestApi.Session s = api().newUser();
+        Map<String, String> cookie = Map.of("Cookie", "nexus_refresh=" + s.refreshCookie());
+        api().call(HttpMethod.POST, "/api/v1/auth/logout", null, null, cookie);
+        assertThat(api().call(HttpMethod.POST, "/api/v1/auth/refresh", null, null, cookie).status()).isEqualTo(401);
     }
 
     @Test

@@ -20,6 +20,7 @@ public record SecurityProperties(
         @NotBlank String jwtIssuer,
         @NotNull Duration accessTokenTtl,
         @NotNull Duration refreshTokenTtl,
+        @NotNull Duration refreshReuseGrace,
         boolean refreshCookieSecure,
         int maxLoginFailures,
         @NotNull Duration loginLockout

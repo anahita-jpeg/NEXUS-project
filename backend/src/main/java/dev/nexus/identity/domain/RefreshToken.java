@@ -37,6 +37,10 @@ public class RefreshToken {
     @Column(name = "revoked_at")
     private Instant revokedAt;
 
+    /** ROTATED (replaced by refresh), LOGOUT, or REVOKED_ALL (reuse detected / all sessions ended). */
+    @Column(name = "revoked_reason", length = 16)
+    private String revokedReason;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -58,10 +62,20 @@ public class RefreshToken {
         return revokedAt != null;
     }
 
-    public void revoke(Instant now) {
+    public void revoke(Instant now, String reason) {
         if (revokedAt == null) {
             revokedAt = now;
+            revokedReason = reason;
         }
+    }
+
+    /**
+     * True if this token was replaced by a normal rotation less than `grace` ago. Presenting it again is then almost
+     * certainly a benign race (a reload aborted the response that carried the new cookie, or two tabs refreshed at
+     * once), not theft.
+     */
+    public boolean rotatedWithin(Instant now, java.time.Duration grace) {
+        return "ROTATED".equals(revokedReason) && revokedAt != null && revokedAt.isAfter(now.minus(grace));
     }
 
     public UUID getUserId() {

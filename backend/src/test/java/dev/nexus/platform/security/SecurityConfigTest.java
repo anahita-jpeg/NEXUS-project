@@ -13,7 +13,8 @@ import org.junit.jupiter.api.Test;
 class SecurityConfigTest {
 
     private static SecurityProperties props(String secret) {
-        return new SecurityProperties(secret, "nexus", Duration.ofMinutes(15), Duration.ofDays(14), true, 5, Duration.ofMinutes(5));
+        return new SecurityProperties(secret, "nexus", Duration.ofMinutes(15), Duration.ofDays(14), Duration.ofSeconds(30),
+                true, 5, Duration.ofMinutes(5));
     }
 
     @Test

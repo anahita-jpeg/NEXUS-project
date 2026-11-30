@@ -89,9 +89,14 @@ public class AuthService {
 
     /**
      * Exchanges a valid refresh token for a new access token AND a new refresh token (rotation).
-     * If a token that was already revoked is presented, someone is replaying an old token (possibly stolen),
-     * so every session of that user is revoked. noRollbackFor makes sure that revocation is committed even
-     * though we then throw.
+     *
+     * Presenting a token that was already revoked:
+     *  - ROTATED less than `refreshReuseGrace` ago → a benign race (a reload aborted the response carrying the new
+     *    cookie, or two tabs refreshed together). A fresh token pair is issued; the session continues.
+     *  - anything else (older, or revoked by logout) → someone is replaying an old, possibly stolen token, so every
+     *    session of that user is revoked. noRollbackFor keeps that revocation committed even though we then throw.
+     * The grace period is the usual trade-off ("reuse interval"): a thief replaying a token within those seconds
+     * would get a session, but rotation still detects any later replay.
      */
     @Transactional(noRollbackFor = ApiException.class)
     public AuthResult refresh(String rawRefreshToken) {
@@ -101,6 +106,11 @@ public class AuthService {
         Instant now = clock.instant();
         RefreshToken token = refreshTokens.findByTokenHashForUpdate(TokenService.hash(rawRefreshToken))
                 .orElseThrow(() -> ApiException.unauthorized("Invalid refresh token"));
+        if (token.rotatedWithin(now, props.refreshReuseGrace())) {
+            log.debug("Recently rotated refresh token presented again for user {} (benign race)", token.getUserId());
+            User user = users.findById(token.getUserId()).orElseThrow(() -> ApiException.unauthorized("Invalid refresh token"));
+            return issueTokens(user);
+        }
         if (token.isRevoked()) {
             int revoked = refreshTokens.revokeAllForUser(token.getUserId(), now);
             log.warn("Refresh token reuse detected for user {}; revoked {} active token(s)", token.getUserId(), revoked);
@@ -109,7 +119,7 @@ public class AuthService {
         if (!token.isActive(now)) {
             throw ApiException.unauthorized("Refresh token expired");
         }
-        token.revoke(now);
+        token.revoke(now, "ROTATED");
         User user = users.findById(token.getUserId()).orElseThrow(() -> ApiException.unauthorized("Invalid refresh token"));
         return issueTokens(user);
     }
@@ -121,7 +131,7 @@ public class AuthService {
             return;
         }
         refreshTokens.findByTokenHashForUpdate(TokenService.hash(rawRefreshToken))
-                .ifPresent(t -> t.revoke(clock.instant()));
+                .ifPresent(t -> t.revoke(clock.instant(), "LOGOUT"));
     }
 
     @Transactional(readOnly = true)

@@ -59,6 +59,8 @@ nexus:
     jwt-issuer: nexus
     access-token-ttl: 15m
     refresh-token-ttl: 14d
+    # A token rotated less than this long ago may be presented again (reload/tab race) without being treated as theft.
+    refresh-reuse-grace: 30s
     refresh-cookie-secure: ${NEXUS_COOKIE_SECURE:true}
     max-login-failures: 5
     login-lockout: 5m
