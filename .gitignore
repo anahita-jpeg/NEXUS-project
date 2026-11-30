@@ -1,0 +1,42 @@
+# ---- Secrets: never commit real configuration ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# ---- Java / Maven ----
+backend/target/
+*.class
+hs_err_pid*.log
+
+# ---- Node / Next.js ----
+node_modules/
+frontend/.next/
+frontend/out/
+frontend/next-env.d.ts
+*.tsbuildinfo
+npm-debug.log*
+
+# ---- Python ----
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# ---- Runtime data (uploads, local vector data, logs) ----
+storage/*
+!storage/.gitkeep
+infra/data/
+logs/
+*.log
+
+# ---- Editors / OS ----
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.iml
+.DS_Store
+Thumbs.db
+desktop.ini
