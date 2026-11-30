@@ -6,8 +6,8 @@
  * - Validation is the backend's: field errors from the 400 problem response are shown under their fields, and
  *   anything else (wrong password, lockout, duplicate email) as a form-level alert. Only the browser's own
  *   `required`/`type="email"`/`minLength` checks run first, as a convenience.
- * - `next` (from ?next=) is honoured ONLY when it is a local path, starting with "/" but not "//". Otherwise an
- *   attacker could craft a login link that redirects to their own site after sign-in (an open redirect).
+ * - `next` (from ?next=) is honoured only when it is a local path (lib/redirect.ts), so a crafted login link
+ *   cannot redirect to another site after sign-in (an open redirect).
  */
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -17,10 +17,7 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/TextField";
 import { ApiError, errorMessage } from "@/lib/api";
-
-function safeNext(next: string | null): string {
-  return next && next.startsWith("/") && !next.startsWith("//") ? next : "/app";
-}
+import { safeNext } from "@/lib/redirect";
 
 function AuthCard({ title, subtitle, children, footer }: { title: string; subtitle: string; children: ReactNode; footer: ReactNode }) {
   return (
