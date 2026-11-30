@@ -2,6 +2,7 @@
  * Root layout: fonts, global styles and the AuthProvider, so every page (public or signed-in) can read the session.
  */
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import { Geist, Geist_Mono } from "next/font/google";
 import { AuthProvider } from "@/components/app/AuthProvider";
 import "./globals.css";
@@ -21,7 +22,9 @@ export const metadata: Metadata = {
   description: "AI-powered personal knowledge and workflow platform",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+// children typed explicitly: Next's generated LayoutProps type only exists after a build, so a fresh clone's
+// typecheck would fail before the first "next build".
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col">
