@@ -11,6 +11,28 @@ spring:
       # Java 21 virtual threads: each request gets a cheap virtual thread instead of a pooled
       # platform thread, so blocking calls (JDBC, calls to the AI service) are cheaper.
       enabled: true
+  datasource:
+    url: ${NEXUS_DB_URL:jdbc:postgresql://localhost:5432/nexus}
+    username: ${NEXUS_DB_USER:nexus_app}
+    password: ${NEXUS_DB_PASSWORD:}
+    hikari:
+      # A small pool is plenty for one user, and every PostgreSQL connection costs ~10 MB of server RAM.
+      maximum-pool-size: 6
+      minimum-idle: 1
+      pool-name: nexus-db
+  jpa:
+    # Never let a lazy-loading DB session leak into view rendering; transactions end in the service layer.
+    open-in-view: false
+    hibernate:
+      # Flyway owns the schema. Hibernate only CHECKS that entities match it, and fails start-up if not.
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  flyway:
+    locations: classpath:db/migration
+  mvc:
+    problemdetails:
+      enabled: true
 
 server:
   port: ${NEXUS_BACKEND_PORT:8080}
@@ -53,3 +75,7 @@ logging:
   level:
     root: INFO
     dev.nexus: DEBUG
+  pattern:
+    # %X{requestId} comes from RequestIdFilter: every log line of one request shares the same id.
+    correlation: "[%X{requestId:-}] "
+  include-application-name: false

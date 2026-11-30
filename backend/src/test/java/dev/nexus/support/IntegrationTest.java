@@ -1,0 +1,52 @@
+/*
+ * Base class for backend integration tests: full Spring context + real HTTP + real PostgreSQL 18.
+ *
+ * PostgreSQL is an embedded instance (zonky embedded-postgres) started ONCE per test JVM and shared by every
+ * test class. Spring caches application contexts between test classes, so start-up cost is paid once.
+ * Flyway migrates the schema at context start, exactly as in production, so these tests also prove the
+ * migrations work on a real PostgreSQL (not H2, which has a different SQL dialect).
+ *
+ * Isolation strategy: tests do not roll back (they go through real HTTP, i.e. separate transactions).
+ * Instead every test creates its own users/data with unique emails, so tests never depend on each other.
+ */
+package dev.nexus.support;
+
+import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
+public abstract class IntegrationTest {
+
+    private static EmbeddedPostgres postgres;
+
+    static synchronized EmbeddedPostgres postgres() {
+        if (postgres == null) {
+            try {
+                postgres = EmbeddedPostgres.builder().start();
+            } catch (IOException e) {
+                throw new UncheckedIOException("Could not start embedded PostgreSQL", e);
+            }
+            // Stop the server when the test JVM exits.
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                try {
+                    postgres.close();
+                } catch (IOException ignored) {
+                    // best effort at JVM shutdown
+                }
+            }));
+        }
+        return postgres;
+    }
+
+    @DynamicPropertySource
+    static void datasource(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", () -> postgres().getJdbcUrl("postgres", "postgres"));
+        registry.add("spring.datasource.username", () -> "postgres");
+        registry.add("spring.datasource.password", () -> "postgres");
+    }
+}
