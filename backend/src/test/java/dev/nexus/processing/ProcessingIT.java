@@ -326,6 +326,7 @@ class ProcessingIT extends IntegrationTest {
         TestApi.Response failed = api().get("/api/v1/workspaces/" + workspaceId + "/jobs?state=FAILED", user.token());
         assertThat(failed.json().get("totalElements").asInt()).isEqualTo(1);
         assertThat(failed.json().get("content").get(0).get("retryable").asBoolean()).isTrue();
+        assertThat(failed.json().get("content").get(0).get("documentName").asString()).isEqualTo("j.txt");
 
         Session other = api().newUser();
         assertThat(api().get("/api/v1/workspaces/" + workspaceId + "/jobs", other.token()).status()).isEqualTo(404);

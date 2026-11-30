@@ -94,6 +94,16 @@ public class ProcessingService {
         return state == null ? jobs.findByWorkspace(workspaceId, pageable) : jobs.findByWorkspaceAndState(workspaceId, state, pageable);
     }
 
+    /** Filenames for the given documents in ONE query (job lists show names, not ids). Missing = deleted. */
+    @Transactional(readOnly = true)
+    public java.util.Map<UUID, String> documentNames(java.util.Collection<UUID> documentIds) {
+        if (documentIds.isEmpty()) {
+            return java.util.Map.of();
+        }
+        return documents.findByIdIn(documentIds).stream()
+                .collect(java.util.stream.Collectors.toMap(Document::getId, Document::getOriginalFilename));
+    }
+
     private void enqueue(Document doc, ProcessingJob.Kind kind) {
         try {
             queue.enqueue(UUID.randomUUID(), doc.getId(), kind.name(), props.maxAttempts(), clock.instant());

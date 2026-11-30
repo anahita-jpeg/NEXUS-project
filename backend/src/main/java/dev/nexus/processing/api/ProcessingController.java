@@ -30,13 +30,14 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "Processing")
 public class ProcessingController {
 
-    public record JobResponse(UUID id, UUID documentId, ProcessingJob.Kind kind, ProcessingJob.State state, int attempts,
-            int maxAttempts, Instant runAfter, String lastError, Instant createdAt, Instant startedAt, Instant finishedAt,
-            Long durationMs, boolean retryable) {
-        static JobResponse from(ProcessingJob j) {
-            return new JobResponse(j.getId(), j.getDocumentId(), j.getKind(), j.getState(), j.getAttempts(), j.getMaxAttempts(),
-                    j.getRunAfter(), j.getLastError(), j.getCreatedAt(), j.getStartedAt(), j.getFinishedAt(),
-                    j.duration() == null ? null : j.duration().toMillis(), j.retryable());
+    /** documentName is null when the document has been deleted since the job ran. */
+    public record JobResponse(UUID id, UUID documentId, String documentName, ProcessingJob.Kind kind,
+            ProcessingJob.State state, int attempts, int maxAttempts, Instant runAfter, String lastError, Instant createdAt,
+            Instant startedAt, Instant finishedAt, Long durationMs, boolean retryable) {
+        static JobResponse from(ProcessingJob j, java.util.Map<UUID, String> names) {
+            return new JobResponse(j.getId(), j.getDocumentId(), names.get(j.getDocumentId()), j.getKind(), j.getState(),
+                    j.getAttempts(), j.getMaxAttempts(), j.getRunAfter(), j.getLastError(), j.getCreatedAt(),
+                    j.getStartedAt(), j.getFinishedAt(), j.duration() == null ? null : j.duration().toMillis(), j.retryable());
         }
     }
 
@@ -49,7 +50,9 @@ public class ProcessingController {
     @GetMapping("/documents/{documentId}/jobs")
     @Operation(summary = "Processing job history of a document (newest first)")
     public List<JobResponse> documentJobs(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID documentId) {
-        return service.jobsForDocument(CurrentUser.id(jwt), documentId).stream().map(JobResponse::from).toList();
+        var jobs = service.jobsForDocument(CurrentUser.id(jwt), documentId);
+        var names = service.documentNames(List.of(documentId));
+        return jobs.stream().map(j -> JobResponse.from(j, names)).toList();
     }
 
     @PostMapping("/documents/{documentId}/retry")
@@ -70,6 +73,8 @@ public class ProcessingController {
             @RequestParam(required = false) ProcessingJob.State state,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
-        return PageResponse.of(service.jobsForWorkspace(CurrentUser.id(jwt), workspaceId, state, page, size), JobResponse::from);
+        var jobs = service.jobsForWorkspace(CurrentUser.id(jwt), workspaceId, state, page, size);
+        var names = service.documentNames(jobs.getContent().stream().map(ProcessingJob::getDocumentId).distinct().toList());
+        return PageResponse.of(jobs, j -> JobResponse.from(j, names));
     }
 }
