@@ -3,8 +3,9 @@
  *
  *   searchMinScore : hits below this cosine similarity are not shown in search results
  *   ragMinScore    : passages below this are not given to the answer model. It is stricter than search, because a
- *                    weak passage in the prompt invites the model to stretch it into an answer. Measured with
- *                    bge-small: unrelated sentences scored 0.37-0.41, a clear paraphrase 0.77.
+ *                    weak passage in the prompt invites the model to stretch it into an answer.
+ * Both are calibrated by ai-service/scripts/calibrate_thresholds.py: with bge-small, relevant passages scored
+ * 0.577-0.875 and unrelated ones had p90 0.488 (max 0.663 for topically close pairs), so 0.52 / 0.55 were chosen.
  */
 package dev.nexus.knowledge.application;
 

@@ -82,7 +82,9 @@ nexus:
     chunk-size: 1200            # characters; see ai-service/app/chunking.py for the reasoning
     chunk-overlap: 200
     embed-batch-size: 32
-    search-min-score: 0.45
+    # Measured with ai-service/scripts/calibrate_thresholds.py (bge-small): relevant 0.577-0.875,
+    # unrelated median 0.398 / p90 0.488 / max 0.663. Ranking was correct 12/12. See docs/adr/0008.
+    search-min-score: 0.52
     rag-min-score: 0.55
     rag-top-k: 6
     vector-cleanup-enabled: true
