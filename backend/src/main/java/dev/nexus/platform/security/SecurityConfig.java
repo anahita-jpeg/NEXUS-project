@@ -74,6 +74,10 @@ public class SecurityConfig {
 
     @Bean
     SecretKey jwtSigningKey(SecurityProperties props) {
+        // Refuse the .env.example placeholder: a copied template would otherwise run with a publicly known key.
+        if (props.jwtSecret().toLowerCase().contains("change-me")) {
+            throw new IllegalStateException("nexus.security.jwt-secret is still the placeholder; generate a real secret");
+        }
         byte[] key = decodeSecret(props.jwtSecret());
         if (key.length < 32) {
             throw new IllegalStateException("nexus.security.jwt-secret must be at least 32 bytes (256 bits)");
