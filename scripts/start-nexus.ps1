@@ -80,11 +80,15 @@ if ('qdrant' -in $Only) {
     Start-Service-Process 'qdrant' $exe @() $data
 }
 if ('backend' -in $Only) {
-    $jar =Get-ChildItem "$root\backend\target\nexus-backend-*.jar" -ErrorAction SilentlyContinue | Select-Object -First 1
+    # Newest jar wins: after a version bump an old nexus-backend-<old>.jar can remain in target/ and would
+    # otherwise be picked first by name ("0.1.0-SNAPSHOT" sorts before "1.0.0").
+    $jar = Get-ChildItem "$root\backend\target\nexus-backend-*.jar" -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if ($Build -or -not $jar) {
         Write-Host 'building backend jar (tests are run separately with mvn verify)...'
         Push-Location "$root\backend"; try { mvn -q -B -DskipTests package } finally { Pop-Location }
-        $jar = Get-ChildItem "$root\backend\target\nexus-backend-*.jar" | Select-Object -First 1
+        $jar = Get-ChildItem "$root\backend\target\nexus-backend-*.jar" | Sort-Object LastWriteTime -Descending |
+            Select-Object -First 1
     }
     # Same memory caps as `mvn spring-boot:run` (see backend/pom.xml).
     Start-Service-Process 'backend' 'java' @('-Xms128m', '-Xmx384m', '-XX:+UseSerialGC', '-jar', "`"$($jar.FullName)`"") "$root\backend"
