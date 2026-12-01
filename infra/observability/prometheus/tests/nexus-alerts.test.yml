@@ -1,0 +1,137 @@
+# Unit tests for the recording and alerting rules. Run (CI does too):
+#   promtool test rules infra/observability/prometheus/tests/nexus-alerts.test.yml
+#
+# Series notation: "a+bxN" = start at a, add b each interval, N more samples. "_" = no sample. The counters below
+# are chosen so rate()/increase() are exact (no extrapolation), which lets the tests assert the rendered values.
+
+rule_files:
+  - ../rules/nexus-recording.yml
+  - ../rules/nexus-alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # ---- Availability ----------------------------------------------------------------------------------------------
+  - interval: 1m
+    input_series:
+      - series: 'up{job="nexus-backend", instance="127.0.0.1:8081"}'
+        values: "1 1 0 0 0 0"
+      - series: 'up{job="nexus-ai-service", instance="127.0.0.1:8000"}'
+        values: "1 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 2m       # down for 0 m: pending, not firing
+        alertname: NexusServiceDown
+        exp_alerts: []
+      - eval_time: 4m       # down for 2 m (> for: 1m)
+        alertname: NexusServiceDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: nexus-backend
+              instance: 127.0.0.1:8081
+            exp_annotations:
+              summary: "nexus-backend is not answering scrapes"
+              description: "Prometheus could not scrape nexus-backend at 127.0.0.1:8081 for 1 minute."
+              runbook: "docs/OBSERVABILITY.md#runbook-nexusservicedown"
+
+  # ---- Error ratio: 0.1 req/s of 5xx against 1 req/s of 200 → 9.09 % ---------------------------------------------
+  - interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{job="nexus-backend", uri="/api/v1/workspaces", status="200"}'
+        values: "0+60x30"
+      - series: 'http_server_requests_seconds_count{job="nexus-backend", uri="/api/v1/workspaces", status="500"}'
+        values: "0+6x30"
+      - series: 'http_server_requests_seconds_count{job="nexus-backend", uri="/readyz", status="503"}'
+        values: "0+600x30"    # probes are excluded: they must not count as user-facing errors
+    promql_expr_test:
+      - expr: nexus:http_request_errors:ratio_rate5m
+        eval_time: 15m
+        exp_samples:
+          - labels: 'nexus:http_request_errors:ratio_rate5m{job="nexus-backend"}'
+            value: 0.09090909090909091
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: NexusHighErrorRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: nexus-backend
+            exp_annotations:
+              summary: "nexus-backend: 9.091% of requests fail with 5xx"
+              description: "More than 5 % of requests have returned 5xx for 5 minutes."
+              runbook: "docs/OBSERVABILITY.md#runbook-nexushigherrorrate"
+
+  # ---- ...but a high ratio on almost no traffic does not fire --------------------------------------------------
+  - interval: 1m
+    input_series:
+      - series: 'nexus_ai_http_requests_total{job="nexus-ai-service", route="/v1/search", status="200"}'
+        values: "0+1x30"
+      - series: 'nexus_ai_http_requests_total{job="nexus-ai-service", route="/v1/search", status="503"}'
+        values: "0+1x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: NexusHighErrorRate
+        exp_alerts: []
+
+  # ---- Processing backlog: the oldest due job ages by 60 s per minute ------------------------------------------
+  - interval: 1m
+    input_series:
+      - series: 'nexus_processing_queue_oldest_due_age_seconds{job="nexus-backend", instance="127.0.0.1:8081"}'
+        values: "0+60x20"
+    alert_rule_test:
+      - eval_time: 8m       # 480 s > 300 s, but only for 2 m
+        alertname: NexusProcessingBacklog
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: NexusProcessingBacklog
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Document processing is falling behind"
+              description: "The oldest claimable job has waited 15m 0s."
+              runbook: "docs/OBSERVABILITY.md#runbook-nexusprocessingbacklog"
+
+  # ---- Processing failures: 10 permanent failures within the last 15 minutes ----------------------------------
+  - interval: 1m
+    input_series:
+      - series: 'nexus_processing_job_duration_seconds_count{job="nexus-backend", outcome="failed"}'
+        values: "0 0 0 0 0 0 0 0 0 0 0 1 2 3 4 5 6 7 8 9 10"
+      - series: 'nexus_processing_job_duration_seconds_count{job="nexus-backend", outcome="retried"}'
+        values: "0+5x20"    # retries are not failures
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: NexusProcessingFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "10 documents failed processing in 15 minutes"
+              description: "Jobs failed permanently (bad input, or retries exhausted). The document status shows why."
+              runbook: "docs/OBSERVABILITY.md#runbook-nexusprocessingfailures"
+
+  # ---- Heap: 360 MB used of 384 MB (93.75 %) for longer than 10 minutes ---------------------------------------
+  - interval: 1m
+    input_series:
+      - series: 'jvm_memory_used_bytes{job="nexus-backend", instance="127.0.0.1:8081", area="heap", id="Tenured Gen"}'
+        values: "300000000x20"
+      - series: 'jvm_memory_used_bytes{job="nexus-backend", instance="127.0.0.1:8081", area="heap", id="Eden Space"}'
+        values: "60000000x20"
+      - series: 'jvm_memory_max_bytes{job="nexus-backend", instance="127.0.0.1:8081", area="heap", id="Tenured Gen"}'
+        values: "284000000x20"
+      - series: 'jvm_memory_max_bytes{job="nexus-backend", instance="127.0.0.1:8081", area="heap", id="Eden Space"}'
+        values: "100000000x20"
+      - series: 'jvm_memory_max_bytes{job="nexus-backend", instance="127.0.0.1:8081", area="nonheap", id="Metaspace"}'
+        values: "-1x20"     # unbounded pools report -1 and must not distort the ratio
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: NexusJvmHeapPressure
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: nexus-backend
+              instance: 127.0.0.1:8081
+            exp_annotations:
+              summary: "Backend heap is 93.75% full"
+              description: "Sustained heap use above 90 % of -Xmx (384 MB locally); expect GC pauses, then OutOfMemoryError."
+              runbook: "docs/OBSERVABILITY.md#runbook-nexusjvmheappressure"

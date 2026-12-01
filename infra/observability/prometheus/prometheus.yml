@@ -1,0 +1,66 @@
+# Prometheus for Nexus (docs/OBSERVABILITY.md). The SAME file is used natively on Windows
+# (scripts/start-observability.ps1) and by infra/observability/docker-compose.yml on Linux, where every container
+# uses host networking; that is why every target is a loopback address.
+#
+# Retention is set on the command line, not here: 7 days or 1 GB, whichever comes first.
+# Validate with:  promtool check config infra/observability/prometheus/prometheus.yml
+
+global:
+  scrape_interval: 15s
+  scrape_timeout: 10s
+  evaluation_interval: 15s
+  external_labels:
+    project: nexus
+
+rule_files:
+  - rules/*.yml
+
+scrape_configs:
+  # ---- Nexus application services ----
+  - job_name: nexus-backend
+    # Actuator is only on the loopback management port (application.yml: management.server.*), never on 8080.
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["127.0.0.1:8081"]
+        labels:
+          service: nexus-backend
+
+  - job_name: nexus-ai-service
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["127.0.0.1:8000"]
+        labels:
+          service: nexus-ai-service
+
+  # ---- Data services ----
+  - job_name: qdrant
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["127.0.0.1:6333"]
+        labels:
+          service: qdrant
+
+  # Optional: only up when postgres_exporter is configured (NEXUS_DB_MONITOR_* in .env). A missing exporter shows
+  # as up == 0 for this job and fires no Nexus alert.
+  - job_name: postgres
+    static_configs:
+      - targets: ["127.0.0.1:9187"]
+        labels:
+          service: postgres
+
+  # ---- The monitoring stack watches itself ----
+  - job_name: prometheus
+    static_configs:
+      - targets: ["127.0.0.1:9090"]
+  - job_name: grafana
+    static_configs:
+      - targets: ["127.0.0.1:3001"]
+  - job_name: loki
+    static_configs:
+      - targets: ["127.0.0.1:3100"]
+  - job_name: tempo
+    static_configs:
+      - targets: ["127.0.0.1:3200"]
+  - job_name: alloy
+    static_configs:
+      - targets: ["127.0.0.1:12345"]

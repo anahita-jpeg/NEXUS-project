@@ -1,0 +1,120 @@
+# Alerting rules. There is no Alertmanager in the local setup (docs/OBSERVABILITY.md §Alerting): firing alerts are
+# visible in Prometheus (http://127.0.0.1:9090/alerts) and on the Grafana "Nexus overview" dashboard. Adding an
+# Alertmanager later needs no change here, only an `alerting:` block in prometheus.yml.
+#
+# Every alert has a `for:` so that one bad scrape or a restart does not page anyone, a severity, and a runbook
+# section in docs/OBSERVABILITY.md. Unit tests: prometheus/tests/nexus-alerts.test.yml (promtool test rules).
+
+groups:
+  - name: nexus-availability
+    rules:
+      - alert: NexusServiceDown
+        expr: up{job=~"nexus-backend|nexus-ai-service"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} is not answering scrapes"
+          description: "Prometheus could not scrape {{ $labels.job }} at {{ $labels.instance }} for 1 minute."
+          runbook: "docs/OBSERVABILITY.md#runbook-nexusservicedown"
+
+      - alert: NexusVectorStoreDown
+        expr: up{job="qdrant"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Qdrant is not answering scrapes"
+          description: "Search, answers and indexing fail while Qdrant is down; uploads queue up and are retried."
+          runbook: "docs/OBSERVABILITY.md#runbook-nexusvectorstoredown"
+
+  - name: nexus-http
+    rules:
+      - alert: NexusHighErrorRate
+        # At least a trickle of traffic, so that 1 failed request out of 2 at night does not fire.
+        expr: |
+          nexus:http_request_errors:ratio_rate5m > 0.05
+            and on (job)
+          sum by (job) (nexus:http_requests:rate5m) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }}: {{ $value | humanizePercentage }} of requests fail with 5xx"
+          description: "More than 5 % of requests have returned 5xx for 5 minutes."
+          runbook: "docs/OBSERVABILITY.md#runbook-nexushigherrorrate"
+
+      - alert: NexusSlowRequests
+        expr: nexus:http_request_duration_seconds:p95_5m > 2
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }}: p95 latency is {{ $value | humanizeDuration }}"
+          description: "95th percentile latency of interactive requests has been above 2 s for 10 minutes."
+          runbook: "docs/OBSERVABILITY.md#runbook-nexusslowrequests"
+
+  - name: nexus-processing
+    rules:
+      - alert: NexusProcessingBacklog
+        # A job that COULD run has waited 5 minutes: the worker is stuck, overloaded or not running.
+        expr: max(nexus_processing_queue_oldest_due_age_seconds) > 300
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Document processing is falling behind"
+          description: "The oldest claimable job has waited {{ $value | humanizeDuration }}."
+          runbook: "docs/OBSERVABILITY.md#runbook-nexusprocessingbacklog"
+
+      - alert: NexusProcessingFailures
+        expr: sum(increase(nexus_processing_job_duration_seconds_count{outcome="failed"}[15m])) >= 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value | printf \"%.0f\" }} documents failed processing in 15 minutes"
+          description: "Jobs failed permanently (bad input, or retries exhausted). The document status shows why."
+          runbook: "docs/OBSERVABILITY.md#runbook-nexusprocessingfailures"
+
+      - alert: NexusJobsRecoveredAfterLeaseExpiry
+        expr: sum(increase(nexus_processing_jobs_recovered_total[30m])) > 0
+        labels:
+          severity: info
+        annotations:
+          summary: "Jobs were recovered from a crashed or hung worker"
+          description: "Normal once after an unclean restart; repeated recoveries point to jobs exceeding their lease."
+          runbook: "docs/OBSERVABILITY.md#runbook-nexusjobsrecoveredafterleaseexpiry"
+
+  - name: nexus-resources
+    rules:
+      - alert: NexusJvmHeapPressure
+        expr: |
+          sum by (job, instance) (jvm_memory_used_bytes{job="nexus-backend", area="heap"})
+            /
+          sum by (job, instance) (jvm_memory_max_bytes{job="nexus-backend", area="heap"} > 0) > 0.9
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Backend heap is {{ $value | humanizePercentage }} full"
+          description: "Sustained heap use above 90 % of -Xmx (384 MB locally); expect GC pauses, then OutOfMemoryError."
+          runbook: "docs/OBSERVABILITY.md#runbook-nexusjvmheappressure"
+
+      - alert: NexusDatabasePoolExhausted
+        expr: max by (job, pool) (hikaricp_connections_pending{job="nexus-backend"}) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Requests are waiting for a database connection"
+          description: "Hikari pool {{ $labels.pool }} has had waiting threads for 2 minutes."
+          runbook: "docs/OBSERVABILITY.md#runbook-nexusdatabasepoolexhausted"
+
+      - alert: NexusAiDependencyErrors
+        expr: sum by (dependency) (increase(nexus_ai_dependency_errors_total[10m])) > 5
+        labels:
+          severity: warning
+        annotations:
+          summary: "AI service: {{ $labels.dependency }} failed {{ $value | printf \"%.0f\" }} times in 10 minutes"
+          description: "Calls from the AI service to {{ $labels.dependency }} are failing (Qdrant down, LLM rate limit...)."
+          runbook: "docs/OBSERVABILITY.md#runbook-nexusaidependencyerrors"

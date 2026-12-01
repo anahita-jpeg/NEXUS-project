@@ -1,0 +1,53 @@
+# Recording rules: the few expressions dashboards and alerts share, computed once per evaluation.
+# Naming follows the Prometheus convention level:metric:operations.
+#
+# "Interactive" traffic excludes probes and scrapes (they would dilute error ratios and latency) and, for latency,
+# the two endpoints that are slow BY DESIGN: asking a question (LLM generation) and uploading a document.
+
+groups:
+  - name: nexus-http
+    interval: 30s
+    rules:
+      # ---- Request rate by status class (1xx..5xx) ----
+      # One rule per recorded name: the two services are joined with `or` (their job labels never overlap), so
+      # promtool's duplicate-rule lint stays clean.
+      - record: nexus:http_requests:rate5m
+        expr: |
+          sum by (job, status_class) (
+            label_replace(
+              rate(http_server_requests_seconds_count{job="nexus-backend", uri!~"/livez|/readyz|/actuator.*"}[5m]),
+              "status_class", "${1}xx", "status", "(.).."))
+          or
+          sum by (job, status_class) (
+            label_replace(
+              rate(nexus_ai_http_requests_total{job="nexus-ai-service", route!~"/health|/metrics"}[5m]),
+              "status_class", "${1}xx", "status", "(.).."))
+
+      # ---- Share of requests that failed on the server side (5xx) ----
+      - record: nexus:http_request_errors:ratio_rate5m
+        expr: |
+          sum by (job) (nexus:http_requests:rate5m{status_class="5xx"})
+            /
+          sum by (job) (nexus:http_requests:rate5m)
+
+      # ---- p95 latency of interactive requests ----
+      - record: nexus:http_request_duration_seconds:p95_5m
+        expr: |
+          histogram_quantile(0.95, sum by (job, le) (
+            rate(http_server_requests_seconds_bucket{job="nexus-backend",
+                 uri!~"/livez|/readyz|/actuator.*|/api/v1/conversations/\\{conversationId\\}/messages|/api/v1/projects/\\{projectId\\}/documents"}[5m])))
+          or
+          histogram_quantile(0.95, sum by (job, le) (
+            rate(nexus_ai_http_request_duration_seconds_bucket{job="nexus-ai-service",
+                 route!~"/health|/metrics|/v1/answer|/v1/extract"}[5m])))
+
+  - name: nexus-processing
+    interval: 30s
+    rules:
+      # Jobs finished per second, by outcome (succeeded / retried / failed / abandoned).
+      - record: nexus:processing_jobs:rate15m
+        expr: sum by (outcome) (rate(nexus_processing_job_duration_seconds_count[15m]))
+      - record: nexus:processing_job_duration_seconds:p95_15m
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(nexus_processing_job_duration_seconds_bucket{outcome="succeeded"}[15m])))
