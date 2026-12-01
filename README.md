@@ -86,11 +86,3 @@ without it), then:
 docker compose --env-file .env -f infra/docker-compose.yml up -d
 ```
 
-## Optional: answers written by Claude (paid)
-Set `NEXUS_LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY=...` in `.env` (never commit it). The default model is
-`claude-opus-5-5`; set `NEXUS_ANTHROPIC_MODEL` to `claude-sonnet-5-5` or `claude-haiku-5-5` for lower cost.
-See [ADR-0011](docs/adr/0011-answer-providers.md) for how the two answer modes differ.
-
-## Status
-Version 1.0.0: all 14 planned phases done. What is verified and what is not is listed in
-[docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md); known limitations are at the end of [docs/SECURITY.md](docs/SECURITY.md).
