@@ -30,6 +30,9 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // Container builds (frontend/Dockerfile sets NEXT_OUTPUT_STANDALONE=1) emit a self-contained server.js with only
+  // the node_modules it needs. Local `npm run dev` / `next start` keep the default output.
+  ...(process.env.NEXT_OUTPUT_STANDALONE === "1" ? { output: "standalone" as const } : {}),
   experimental: {
     // Next.js buffers proxied request bodies in memory and cuts them at 10 MB by default, which silently broke
     // uploads between 10 and 20 MB (found by a manual 18 MB upload). 22 MB = the backend's multipart limit, so the
