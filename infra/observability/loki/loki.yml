@@ -1,0 +1,66 @@
+# Grafana Loki, single process ("monolithic") with local filesystem storage (docs/OBSERVABILITY.md §Logs).
+# Started with -config.expand-env=true: NEXUS_LOKI_DATA is set by scripts/start-observability.ps1
+# (%LOCALAPPDATA%\Nexus\loki, outside OneDrive) and by docker-compose.yml (/loki, a named volume).
+#
+# Budget: 3 days of logs, small caches; Loki itself idles at roughly 100-150 MB of RAM with this config.
+
+auth_enabled: false   # single tenant; Loki listens on loopback only
+
+server:
+  http_listen_address: 127.0.0.1
+  http_listen_port: 3100
+  grpc_listen_address: 127.0.0.1
+  grpc_listen_port: 9096
+  log_level: warn
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: ${NEXUS_LOKI_DATA:-/loki}
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+  storage:
+    filesystem:
+      chunks_directory: ${NEXUS_LOKI_DATA:-/loki}/chunks
+      rules_directory: ${NEXUS_LOKI_DATA:-/loki}/rules
+
+schema_config:
+  configs:
+    - from: 2026-01-01
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+limits_config:
+  retention_period: 72h
+  # traceId and requestId are attached as structured metadata (alloy/config.alloy), NOT as labels: they are unique
+  # per request and would explode the number of streams if they were labels.
+  allow_structured_metadata: true
+  volume_enabled: true
+  ingestion_rate_mb: 4
+  ingestion_burst_size_mb: 8
+  max_query_series: 1000
+
+compactor:
+  working_directory: ${NEXUS_LOKI_DATA:-/loki}/compactor
+  compaction_interval: 10m
+  retention_enabled: true      # actually deletes chunks older than retention_period
+  retention_delete_delay: 2h
+  delete_request_store: filesystem
+
+query_range:
+  results_cache:
+    cache:
+      embedded_cache:
+        enabled: true
+        max_size_mb: 32
+
+pattern_ingester:
+  enabled: false
+
+analytics:
+  reporting_enabled: false     # no usage statistics sent to Grafana Labs

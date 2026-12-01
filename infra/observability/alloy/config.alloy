@@ -1,0 +1,85 @@
+// Grafana Alloy: ships the services' JSON log files to Loki (docs/OBSERVABILITY.md §Logs).
+//
+//   logs/backend.json     Spring Boot, ECS format      (NEXUS_LOG_FILE, set by scripts/start-nexus.ps1)
+//   logs/ai-service.json  FastAPI, same ECS shape      (NEXUS_AI_LOG_FILE, set by scripts/start-nexus.ps1)
+//
+// NEXUS_LOG_DIR is the absolute logs directory with forward slashes (start-observability.ps1 / docker-compose.yml).
+// Rotated files (backend.json.<date>.<n>.gz, ai-service.json.1) are deliberately not matched: they were shipped
+// while they were the live file.
+//
+// Labels stay LOW-cardinality: service_name, level, environment, job. Per-request ids (traceId, spanId, requestId)
+// go into Loki structured metadata, which is queryable (`| traceId="..."`) but does not create streams.
+
+logging {
+  level = "warn"
+}
+
+local.file_match "nexus" {
+  path_targets = [
+    {"__path__" = sys.env("NEXUS_LOG_DIR") + "/backend.json", "job" = "nexus"},
+    {"__path__" = sys.env("NEXUS_LOG_DIR") + "/ai-service.json", "job" = "nexus"},
+  ]
+  sync_period = "10s"
+}
+
+loki.source.file "nexus" {
+  targets    = local.file_match.nexus.targets
+  forward_to = [loki.process.nexus.receiver]
+  // First start: begin at the end of existing files instead of re-sending days of old lines. Afterwards the
+  // positions file (in --storage.path) remembers where each file was read up to.
+  tail_from_end = true
+}
+
+loki.process "nexus" {
+  stage.json {
+    expressions = {
+      level        = "log.level",
+      service_name = "service.name",
+      environment  = "service.environment",
+      timestamp    = "\"@timestamp\"",
+      traceId      = "traceId",
+      spanId       = "spanId",
+      requestId    = "requestId",
+    }
+  }
+
+  // Java says WARN, Python says WARNING: one vocabulary (lower case, as Grafana expects for level colouring).
+  stage.template {
+    source   = "level"
+    template = "{{ if eq .Value \"WARNING\" }}warn{{ else }}{{ ToLower .Value }}{{ end }}"
+  }
+
+  // The event time is the application's, not the moment Alloy read the line.
+  stage.timestamp {
+    source = "timestamp"
+    format = "RFC3339"
+  }
+
+  stage.labels {
+    values = {
+      level        = "",
+      service_name = "",
+      environment  = "",
+    }
+  }
+
+  stage.structured_metadata {
+    values = {
+      traceId   = "",
+      spanId    = "",
+      requestId = "",
+    }
+  }
+
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://127.0.0.1:3100/loki/api/v1/push"
+  }
+  // Survives a Loki restart: unsent lines wait in the write-ahead log under --storage.path.
+  wal {
+    enabled = true
+  }
+}

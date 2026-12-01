@@ -1,0 +1,17 @@
+# Loads every dashboard JSON in NEXUS_GRAFANA_DASHBOARDS (infra/observability/grafana/dashboards) into the "Nexus"
+# folder. Dashboards are code: edit the JSON in the repository (or edit in the UI, export, and commit the JSON).
+# allowUiUpdates is false so a change made only in the UI cannot silently diverge from the repository.
+
+apiVersion: 1
+
+providers:
+  - name: nexus
+    folder: Nexus
+    folderUid: nexus
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: $NEXUS_GRAFANA_DASHBOARDS
+      foldersFromFilesStructure: false

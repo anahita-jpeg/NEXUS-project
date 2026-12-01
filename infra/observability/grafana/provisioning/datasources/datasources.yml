@@ -1,0 +1,69 @@
+# Grafana data sources, provisioned at start-up (read-only in the UI). Fixed uids, so dashboards and the links
+# between the three signals can refer to them:
+#
+#   Loki log line ──(traceId)──▶ Tempo trace ──(trace id)──▶ Loki lines of that trace, in both services
+#   Tempo span    ──────────────────────────────────────────▶ Prometheus metrics of that service
+#
+# Tempo is optional; when it is not running, its data source simply reports an error and nothing else breaks.
+
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://127.0.0.1:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: 15s          # = scrape_interval, so $__rate_interval is computed correctly
+      httpMethod: POST
+
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://127.0.0.1:3100
+    editable: false
+    jsonData:
+      maxLines: 1000
+      derivedFields:
+        # traceId is Loki structured metadata (alloy/config.alloy), so it is matched as a label, not by regex.
+        - name: traceId
+          matcherType: label
+          matcherRegex: traceId
+          datasourceUid: tempo
+          url: "$${__value.raw}"
+          urlDisplayLabel: "Open trace in Tempo"
+
+  - name: Tempo
+    uid: tempo
+    type: tempo
+    access: proxy
+    url: http://127.0.0.1:3200
+    editable: false
+    jsonData:
+      tracesToLogsV2:
+        datasourceUid: loki
+        spanStartTimeShift: "-5m"
+        spanEndTimeShift: "5m"
+        customQuery: true
+        # Every log line, from either service, written while handling this trace.
+        query: '{job="nexus"} | traceId="$${__trace.traceId}"'
+      tracesToMetrics:
+        datasourceUid: prometheus
+        spanStartTimeShift: "-5m"
+        spanEndTimeShift: "5m"
+        tags:
+          - key: service.name
+            value: service
+        queries:
+          - name: Request rate
+            query: 'sum by (job) (nexus:http_requests:rate5m{$$__tags})'
+      nodeGraph:
+        enabled: true
+      search:
+        hide: false
+      lokiSearch:
+        datasourceUid: loki
