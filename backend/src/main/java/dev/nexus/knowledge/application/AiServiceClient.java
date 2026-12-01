@@ -4,6 +4,10 @@
  * Every call:
  *   - sends X-Nexus-Service-Token (service-to-service auth) and X-Request-Id (so one request can be traced
  *     across both processes' logs);
+ *   - carries the W3C `traceparent` header and records an `http.client.requests` timer, because the RestClient is
+ *     built from Spring Boot's auto-configured RestClient.Builder (which has the ObservationRegistry attached).
+ *     Paths are passed as URI TEMPLATES ("/v1/vectors/documents/{id}"), so the metric's `uri` label is the template,
+ *     never a document id (no high-cardinality labels);
  *   - has connect/read timeouts (a hung AI service must never hang a user request or a worker forever);
  *   - converts failures into AiServiceException(permanent?) according to the status-code contract.
  *
@@ -71,13 +75,13 @@ public class AiServiceClient {
     private final JsonMapper json;
     private final AiServiceProperties props;
 
-    public AiServiceClient(AiServiceProperties props) {
+    public AiServiceClient(AiServiceProperties props, RestClient.Builder builder) {
         this.props = props;
         this.json = JsonMapper.builder().propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE).build();
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
                 HttpClient.newBuilder().connectTimeout(props.connectTimeout()).build());
         factory.setReadTimeout(props.readTimeout());
-        this.http = RestClient.builder().baseUrl(props.url().toString()).requestFactory(factory)
+        this.http = builder.baseUrl(props.url().toString()).requestFactory(factory)
                 .defaultHeader("X-Nexus-Service-Token", props.serviceToken())
                 .build();
     }
@@ -104,8 +108,9 @@ public class AiServiceClient {
     }
 
     public void indexDocument(UUID documentId, UUID workspaceId, UUID projectId, List<VectorPoint> points) {
-        exchange(HttpMethod.PUT, "/v1/vectors/documents/" + documentId, MediaType.APPLICATION_JSON,
-                write(Map.of("workspace_id", workspaceId, "project_id", projectId, "points", points)), JsonNode.class);
+        exchange(HttpMethod.PUT, "/v1/vectors/documents/{documentId}", MediaType.APPLICATION_JSON,
+                write(Map.of("workspace_id", workspaceId, "project_id", projectId, "points", points)), JsonNode.class,
+                documentId);
     }
 
     public void deleteVectors(List<UUID> documentIds) {
@@ -145,9 +150,10 @@ public class AiServiceClient {
         return json.writeValueAsString(body);
     }
 
-    private <T> T exchange(HttpMethod method, String path, MediaType contentType, Object body, Class<T> type) {
+    private <T> T exchange(HttpMethod method, String path, MediaType contentType, Object body, Class<T> type,
+            Object... uriVariables) {
         try {
-            return http.method(method).uri(path).contentType(contentType)
+            return http.method(method).uri(path, uriVariables).contentType(contentType)
                     .header(RequestIdFilter.HEADER, requestId())
                     .accept(MediaType.APPLICATION_JSON)
                     .body(body)
