@@ -25,3 +25,5 @@
 | `java`/`javac` "illegal character '﻿'" | A file written by PowerShell with a UTF-8 BOM | Write with `New-Object Text.UTF8Encoding($false)` or an editor |
 | Qdrant payload index creation fails with "os error 3" | Storage path too long for Windows MAX_PATH (deep OneDrive path) | Storage now defaults to `%LOCALAPPDATA%\Nexus\qdrant`; the AI service repairs missing indexes |
 | Playwright: `getByLabel` matches two fields | Next.js 16 keeps visited routes mounted but hidden (`<Activity>`) | Use `field()` from `e2e/helpers.ts` (visible elements only) |
+| `mvn verify` output shows `ERROR: duplicate key value violates unique constraint` | Tests deliberately provoke duplicate e-mails/jobs; embedded PostgreSQL logs them | Nothing to fix: look at the build result (`BUILD SUCCESS` / exit code 0) |
+| `npm ci` warns `eslint@9.39.5 … no longer supported` | eslint 9 reached end of support | Harmless; lint still runs. Upgrade to eslint 10 together with `eslint-config-next` when it supports it |
