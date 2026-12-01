@@ -2,7 +2,7 @@
 Answer generation for RAG, behind an AnswerProvider interface with two implementations.
 
   AnthropicProvider  - Claude via the official `anthropic` SDK. Writes a prose answer grounded ONLY in the numbered
-                       passages it is given, citing them as [1], [2]... Needs ANTHROPIC_API_KEY (paid; see ADR-0010).
+                       passages it is given, citing them as [1], [2]... Needs ANTHROPIC_API_KEY (paid; see ADR-0011).
   ExtractiveProvider - no LLM. Picks the passage sentences most similar to the question (using the local embedding
                        model) and returns them as quotes with their [n] references. Free and offline; it quotes rather
                        than writes prose, and every response is labelled as extractive in the UI.
