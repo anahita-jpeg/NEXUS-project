@@ -51,6 +51,30 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-actuator</artifactId>
     </dependency>
+    <!--
+      Observability (docs/OBSERVABILITY.md):
+       - micrometer-registry-prometheus renders every Micrometer meter (JVM, GC, HTTP, Hikari, custom) in the
+         Prometheus text format at /actuator/prometheus, on the loopback-only management port.
+       - spring-boot-starter-opentelemetry bridges Micrometer Observations to OpenTelemetry spans, propagates W3C
+         `traceparent` on outgoing RestClient calls, puts traceId/spanId into the logging MDC and can export spans
+         over OTLP (to Grafana Tempo). Export is off unless NEXUS_TRACING_EXPORT_ENABLED=true.
+    -->
+    <dependency>
+      <groupId>io.micrometer</groupId>
+      <artifactId>micrometer-registry-prometheus</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-opentelemetry</artifactId>
+    </dependency>
+    <!--
+      Since Spring Boot 4 the RestClient auto-configuration is its own module. It provides the RestClient.Builder
+      bean that AiServiceClient uses, with the ObservationRegistry attached (http.client.requests + traceparent).
+    -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-restclient</artifactId>
+    </dependency>
     <!-- Generates the OpenAPI document at /v3/api-docs and serves Swagger UI. -->
     <dependency>
       <groupId>org.springdoc</groupId>
