@@ -1,0 +1,76 @@
+# Continuous delivery (docs/CI_CD.md): after the full CI gate passes, build the three container images and push
+# them to GitHub Container Registry (ghcr.io/<owner>/nexus-<component>).
+#
+#   push to main      → tags  main, sha-<short sha>
+#   push of tag v1.2.3 → tags  1.2.3, 1.2, latest, sha-<short sha>
+#
+# Deployment itself is out of scope (there is no hosting environment); the images are the release artifact.
+# Only GITHUB_TOKEN is used, scoped to this repository's packages. No other secret exists in CI.
+
+name: Publish
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  # One publish per ref at a time; a newer main push waits instead of cancelling a half-pushed set of images.
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    name: CI gate
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  images:
+    name: Publish ${{ matrix.component }}
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write          # push to ghcr.io
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [backend, ai-service, frontend]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          # Registry paths must be lower case; the owner name may not be.
+          images: ghcr.io/${{ github.repository_owner }}/nexus-${{ matrix.component }}
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,format=short
+          labels: |
+            org.opencontainers.image.title=nexus-${{ matrix.component }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.component }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # Build provenance and an SBOM are attached to every image (supply-chain transparency).
+          provenance: mode=max
+          sbom: true
+          cache-from: type=gha,scope=${{ matrix.component }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.component }}
