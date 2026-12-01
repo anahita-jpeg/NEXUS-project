@@ -116,6 +116,28 @@ public class JobQueue {
                 ts(now), ts(now), ts(now), ts(now));
     }
 
+    /** A point-in-time view of the queue, for metrics. */
+    public record QueueStats(long queued, long due, long running, double oldestDueAgeSeconds) {
+    }
+
+    /**
+     * One aggregate query over the active rows only. `queued` counts every QUEUED job (including those waiting out
+     * a retry backoff); `due` only those claimable now. The oldest due job's age is the "is the worker keeping up?"
+     * signal: it grows when jobs wait although they could run. 0 when nothing is due.
+     */
+    public QueueStats stats(Instant now) {
+        return jdbc.queryForObject("""
+                select count(*) filter (where state = 'QUEUED'),
+                       count(*) filter (where state = 'QUEUED' and run_after <= ?),
+                       count(*) filter (where state = 'RUNNING'),
+                       coalesce(extract(epoch from (?::timestamptz - min(run_after) filter (where state = 'QUEUED' and run_after <= ?))), 0)
+                  from processing_jobs
+                 where state in ('QUEUED', 'RUNNING')
+                """,
+                (rs, i) -> new QueueStats(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getDouble(4)),
+                ts(now), ts(now), ts(now));
+    }
+
     private static Timestamp ts(Instant i) {
         return Timestamp.from(i);
     }

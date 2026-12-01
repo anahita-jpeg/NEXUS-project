@@ -49,6 +49,7 @@ public class ProcessingWorker {
     private final DocumentPipeline pipeline;
     private final DocumentProgress progress;
     private final ProcessingProperties props;
+    private final ProcessingMetrics metrics;
     private final Clock clock;
     private final String workerId;
     private final Semaphore slots;
@@ -56,11 +57,12 @@ public class ProcessingWorker {
     private final AtomicBoolean stopping = new AtomicBoolean(false);
 
     public ProcessingWorker(JobQueue queue, DocumentPipeline pipeline, DocumentProgress progress,
-            ProcessingProperties props, Clock clock) {
+            ProcessingProperties props, ProcessingMetrics metrics, Clock clock) {
         this.queue = queue;
         this.pipeline = pipeline;
         this.progress = progress;
         this.props = props;
+        this.metrics = metrics;
         this.clock = clock;
         this.workerId = hostName() + ":" + ProcessHandle.current().pid() + ":" + UUID.randomUUID().toString().substring(0, 8);
         this.slots = new Semaphore(props.concurrency());
@@ -70,6 +72,7 @@ public class ProcessingWorker {
             t.setDaemon(true);
             return t;
         });
+        metrics.bindWorkerSlots(props.concurrency(), () -> props.concurrency() - slots.availablePermits());
     }
 
     /** Scheduled poll. Disabled with nexus.processing.enabled=false (tests drive the worker via runOnce()). */
@@ -111,6 +114,7 @@ public class ProcessingWorker {
     public void recover() {
         for (JobQueue.RecoveredJob r : queue.recoverExpiredLeases(clock.instant())) {
             log.warn("Recovered job {} for document {} after lease expiry -> {}", r.jobId(), r.documentId(), r.newState());
+            metrics.recordRecovery(r.newState());
             if ("FAILED".equals(r.newState())) {
                 progress.fail(r.documentId(), "Processing was interrupted too many times");
             } else {
@@ -137,21 +141,25 @@ public class ProcessingWorker {
             });
             progress.moveTo(job.documentId(), DocumentStatus.COMPLETED);
             queue.succeed(job.jobId(), workerId, clock.instant());
+            metrics.recordRun(ProcessingMetrics.Outcome.SUCCEEDED, started);
             log.info("Job {} succeeded in {} ms", job.jobId(), (System.nanoTime() - started) / 1_000_000);
         } catch (DocumentGone e) {
             // The document (and, by FK cascade, this job row) was deleted while we worked. Nothing left to update.
+            metrics.recordRun(ProcessingMetrics.Outcome.ABANDONED, started);
             log.info("Job {} stopped: document {} was deleted", job.jobId(), job.documentId());
         } catch (LeaseLost e) {
             // Another worker took over after our lease expired (we were too slow). Leave the job to it.
+            metrics.recordRun(ProcessingMetrics.Outcome.ABANDONED, started);
             log.warn("Job {} lost its lease; abandoning this run", job.jobId());
         } catch (RuntimeException e) {
-            handleFailure(job, e);
+            metrics.recordRun(handleFailure(job, e), started);
         } finally {
             MDC.remove("requestId");
         }
     }
 
-    private void handleFailure(ClaimedJob job, RuntimeException e) {
+    /** Retries or fails the job; returns which of the two it did. */
+    private ProcessingMetrics.Outcome handleFailure(ClaimedJob job, RuntimeException e) {
         boolean permanent = e instanceof ProcessingFailure pf && pf.isPermanent();
         String reason = e instanceof ProcessingFailure ? e.getMessage() : "Unexpected error: " + e.getClass().getSimpleName();
         Instant now = clock.instant();
@@ -160,10 +168,12 @@ public class ProcessingWorker {
             log.warn("Job {} attempt {}/{} failed (will retry at {}): {}", job.jobId(), job.attempts(), job.maxAttempts(), runAfter, reason, e);
             queue.retryLater(job.jobId(), workerId, runAfter, reason, now);
             progress.requeue(job.documentId());
+            return ProcessingMetrics.Outcome.RETRIED;
         } else {
             log.warn("Job {} failed permanently after {} attempt(s): {}", job.jobId(), job.attempts(), reason, permanent ? null : e);
             queue.fail(job.jobId(), workerId, reason, now);
             progress.fail(job.documentId(), reason);
+            return ProcessingMetrics.Outcome.FAILED;
         }
     }
 

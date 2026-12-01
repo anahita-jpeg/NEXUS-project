@@ -24,6 +24,7 @@ import dev.nexus.knowledge.application.AiServiceException;
 import dev.nexus.knowledge.application.VectorJanitor;
 import dev.nexus.knowledge.domain.DocumentChunk;
 import dev.nexus.processing.application.ProcessingWorker;
+import io.micrometer.core.instrument.MeterRegistry;
 import dev.nexus.processing.persistence.JobQueue;
 import dev.nexus.support.IntegrationTest;
 import dev.nexus.support.TestApi;
@@ -55,6 +56,9 @@ class ProcessingIT extends IntegrationTest {
 
     @Autowired
     ProcessingWorker worker;
+
+    @Autowired
+    MeterRegistry meters;
 
     @Autowired
     JobQueue queue;
@@ -119,6 +123,43 @@ class ProcessingIT extends IntegrationTest {
     private void makeDue(String docId) {
         jdbc.update("update processing_jobs set run_after = now() - interval '1 second' where document_id = ? and state = 'QUEUED'",
                 UUID.fromString(docId));
+    }
+
+    private double runs(String outcome) {
+        return meters.get("nexus.processing.job.duration").tag("outcome", outcome).timer().count();
+    }
+
+    @Test
+    void queueStatsCountDueJobsAndTheAgeOfTheOldestOne() {
+        upload("due.txt", "x");
+        String later = upload("later.txt", "y");
+        jdbc.update("update processing_jobs set run_after = now() + interval '1 hour' where document_id = ?",
+                UUID.fromString(later));
+        Instant inTenSeconds = Instant.now().plusSeconds(10);
+
+        JobQueue.QueueStats stats = queue.stats(inTenSeconds);
+
+        assertThat(stats.queued()).isEqualTo(2);          // both are queued...
+        assertThat(stats.due()).isEqualTo(1);             // ...but only one is claimable now
+        assertThat(stats.running()).isZero();
+        assertThat(stats.oldestDueAgeSeconds()).isBetween(9.0, 15.0);
+    }
+
+    @Test
+    void finishedRunsAreRecordedPerOutcome() {
+        double succeededBefore = runs("succeeded");
+        double retriedBefore = runs("retried");
+        upload("ok.txt", "fine");
+        worker.runOnce();
+        assertThat(runs("succeeded")).isEqualTo(succeededBefore + 1);
+
+        doThrow(new AiServiceException("AI service unreachable", "UNREACHABLE", false, null)).when(ai).chunk(anyList());
+        upload("flaky.txt", "flaky");
+        worker.runOnce();
+        assertThat(runs("retried")).isEqualTo(retriedBefore + 1);
+        // Gauges are registered for every state, so dashboards and alerts see 0 rather than "no data".
+        assertThat(meters.get("nexus.processing.queue.jobs").tag("state", "due").gauge()).isNotNull();
+        assertThat(meters.get("nexus.processing.workers.capacity").gauge().value()).isPositive();
     }
 
     @Test
