@@ -1,0 +1,51 @@
+# Data services for Nexus in containers: PostgreSQL 18 and Qdrant.
+#
+# The Windows development setup does NOT use this file: it runs native PostgreSQL and the native Qdrant binary,
+# which saves ~1.5 GB of RAM (ADR-0009). Use this on Linux/macOS, in CI, or on a machine where Docker is cheap.
+# The backend, AI service and frontend still run on the host exactly as in the README.
+#
+# From the repository root, with .env filled in (NEXUS_DB_PASSWORD and NEXUS_POSTGRES_SUPERUSER_PASSWORD):
+#   docker compose --env-file .env -f infra/docker-compose.yml up -d
+#   docker compose --env-file .env -f infra/docker-compose.yml down        # keeps the data volumes
+#
+# Both services bind to 127.0.0.1 only. Stop a native PostgreSQL on 5432 first, or change the host port and
+# NEXUS_DB_URL together.
+
+name: nexus
+
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${NEXUS_POSTGRES_SUPERUSER_PASSWORD:?set NEXUS_POSTGRES_SUPERUSER_PASSWORD in .env}
+      POSTGRES_DB: postgres
+      # Read by postgres-init/01-nexus.sh on the FIRST start only (empty data volume).
+      NEXUS_DB_PASSWORD: ${NEXUS_DB_PASSWORD:?set NEXUS_DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d nexus"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  qdrant:
+    # Same version that scripts/install-qdrant.ps1 pins for Windows.
+    image: qdrant/qdrant:v1.20.2
+    restart: unless-stopped
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"
+    ports:
+      - "127.0.0.1:6333:6333"
+      - "127.0.0.1:6334:6334"
+    volumes:
+      - qdrant-data:/qdrant/storage
+
+volumes:
+  postgres-data:
+  qdrant-data:

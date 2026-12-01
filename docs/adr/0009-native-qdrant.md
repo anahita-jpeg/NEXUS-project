@@ -23,6 +23,6 @@ Native Qdrant with a small collection: **~48 MB** working set (vs ~1.5 GB for Do
 
 ## Consequences
 + Large RAM saving; no Docker needed for development at all.
-− Windows-specific start-up; for Linux/cloud deployment the official Docker image is the natural choice
-  (`infra/docker-compose.yml` will document it in Phase 14).
+− Windows-specific start-up; for Linux/cloud deployment the official Docker image is the natural choice:
+  `infra/docker-compose.yml` runs the same pinned version (added in Phase 14).
 − Qdrant data is not backed up by OneDrive. It can always be rebuilt from PostgreSQL by re-indexing.
