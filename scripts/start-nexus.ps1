@@ -90,11 +90,16 @@ if ('backend' -in $Only) {
         $jar = Get-ChildItem "$root\backend\target\nexus-backend-*.jar" | Sort-Object LastWriteTime -Descending |
             Select-Object -First 1
     }
+    # Structured (ECS JSON) log file for Grafana Alloy -> Loki; the console log stays plain text in backend.log.
+    # Not set by tests or `mvn spring-boot:run`, which therefore write no JSON file (docs/OBSERVABILITY.md).
+    if (-not $env:NEXUS_LOG_FILE) { $env:NEXUS_LOG_FILE = Join-Path $logs 'backend.json' }
     # Same memory caps as `mvn spring-boot:run` (see backend/pom.xml).
     Start-Service-Process 'backend' 'java' @('-Xms128m', '-Xmx384m', '-XX:+UseSerialGC', '-jar', "`"$($jar.FullName)`"") "$root\backend"
 }
 if ('ai' -in $Only) {
     $py = "$root\ai-service\.venv\Scripts\python.exe"
+    # The AI service's own variable: it must not write into the backend's file.
+    if (-not $env:NEXUS_AI_LOG_FILE) { $env:NEXUS_AI_LOG_FILE = Join-Path $logs 'ai-service.json' }
     Start-Service-Process 'ai' $py @('-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', '8000', '--workers', '1') "$root\ai-service"
 }
 if ('frontend' -in $Only) {
@@ -103,6 +108,7 @@ if ('frontend' -in $Only) {
 $pids | ConvertTo-Json | Set-Content -Encoding utf8 $pidFile
 
 if ('qdrant' -in $Only)   { Wait-Http 'qdrant'   'http://127.0.0.1:6333/readyz' 60 }
-if ('backend' -in $Only)  { Wait-Http 'backend'  'http://127.0.0.1:8080/actuator/health' 90 }
+# Readiness on the application port; Actuator itself is only on the loopback management port 8081.
+if ('backend' -in $Only)  { Wait-Http 'backend'  'http://127.0.0.1:8080/readyz' 90 }
 if ('ai' -in $Only)       { Wait-Http 'ai'       'http://127.0.0.1:8000/health' 30 }
 if ('frontend' -in $Only) { Wait-Http 'frontend' 'http://127.0.0.1:3000/' 90 }
