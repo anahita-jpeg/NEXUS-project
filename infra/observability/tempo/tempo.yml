@@ -1,0 +1,45 @@
+# Grafana Tempo, single process with local storage (docs/OBSERVABILITY.md §Traces). OPTIONAL component:
+# ~150 MB of RAM, so on the 8 GB laptop it is started only when traces are wanted (-Only tempo).
+# Started with -config.expand-env=true: NEXUS_TEMPO_DATA is %LOCALAPPDATA%\Nexus\tempo natively, /var/tempo in compose.
+#
+# The services send spans over OTLP/HTTP to 127.0.0.1:4318 only when NEXUS_TRACING_EXPORT_ENABLED=true.
+
+stream_over_http_enabled: true
+
+server:
+  http_listen_address: 127.0.0.1
+  http_listen_port: 3200
+  grpc_listen_address: 127.0.0.1
+  grpc_listen_port: 9097
+  log_level: warn
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        http:
+          endpoint: 127.0.0.1:4318
+        grpc:
+          endpoint: 127.0.0.1:4317
+
+# Tempo 3 has no `compactor` block any more: the backend scheduler plans compaction/retention jobs and the backend
+# worker runs them. Both carry a retention setting (default 14 days each), so both are set to 2 days.
+backend_scheduler:
+  provider:
+    compaction:
+      compaction:
+        block_retention: 48h
+backend_worker:
+  compaction:
+    block_retention: 48h
+
+storage:
+  trace:
+    backend: local
+    wal:
+      path: ${NEXUS_TEMPO_DATA:-/var/tempo}/wal
+    local:
+      path: ${NEXUS_TEMPO_DATA:-/var/tempo}/blocks
+
+usage_report:
+  reporting_enabled: false

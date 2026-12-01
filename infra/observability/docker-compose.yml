@@ -1,0 +1,132 @@
+# The Nexus monitoring stack in containers, for a LINUX host (a server, a VM, or a Linux workstation).
+#
+# The Windows development setup does not use this file: there the same components run as native processes
+# (scripts/start-observability.ps1), which saves Docker Desktop's ~1.5 GB VM on an 8 GB laptop (ADR-0012).
+#
+# Every container uses HOST networking, so the configuration files are exactly the ones the native setup uses:
+# each component listens on 127.0.0.1 and scrapes/pushes to 127.0.0.1 (the backend's management port 8081, the AI
+# service's 8000, ...). Nothing here is reachable from the network. Host networking is a Linux feature; on Docker
+# Desktop use the native scripts instead.
+#
+# From the repository root, with NEXUS_GRAFANA_ADMIN_PASSWORD set in .env:
+#   docker compose --env-file .env -f infra/observability/docker-compose.yml up -d
+#   docker compose --env-file .env -f infra/observability/docker-compose.yml --profile tempo up -d      # + traces
+#   docker compose --env-file .env -f infra/observability/docker-compose.yml --profile postgres up -d   # + PG metrics
+#   docker compose --env-file .env -f infra/observability/docker-compose.yml down     # keeps the data volumes
+#
+# Image versions match scripts/install-observability.ps1. Retention is the same bounded budget as natively.
+
+name: nexus-observability
+
+x-defaults: &defaults
+  restart: unless-stopped
+  network_mode: host
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "2" }
+
+services:
+  prometheus:
+    <<: *defaults
+    image: prom/prometheus:v3.16.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=1GB
+      - --web.listen-address=127.0.0.1:9090
+    environment:
+      GOMEMLIMIT: 256MiB
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    mem_limit: 384m
+
+  loki:
+    <<: *defaults
+    image: grafana/loki:3.7.11
+    command: ["-config.file=/etc/loki/loki.yml", "-config.expand-env=true"]
+    environment:
+      NEXUS_LOKI_DATA: /loki
+      GOMEMLIMIT: 200MiB
+    volumes:
+      - ./loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki-data:/loki
+    mem_limit: 320m
+
+  alloy:
+    <<: *defaults
+    image: grafana/alloy:v1.22.0
+    command:
+      - run
+      - /etc/alloy/config.alloy
+      - --server.http.listen-addr=127.0.0.1:12345
+      - --storage.path=/var/lib/alloy/data
+      - --disable-reporting
+    environment:
+      NEXUS_LOG_DIR: /var/log/nexus
+      GOMEMLIMIT: 128MiB
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      # The services write their JSON logs to <repo>/logs (NEXUS_LOG_FILE / NEXUS_AI_LOG_FILE). Read-only.
+      - ../../logs:/var/log/nexus:ro
+      - alloy-data:/var/lib/alloy/data
+    depends_on: [loki]
+    mem_limit: 192m
+
+  grafana:
+    <<: *defaults
+    image: grafana/grafana:13.3.2
+    environment:
+      GF_SERVER_HTTP_ADDR: 127.0.0.1
+      GF_SERVER_HTTP_PORT: "3001"
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${NEXUS_GRAFANA_ADMIN_PASSWORD:?set NEXUS_GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_LOG_LEVEL: warn
+      GF_PATHS_PROVISIONING: /etc/grafana/provisioning
+      NEXUS_GRAFANA_DASHBOARDS: /etc/grafana/dashboards/nexus
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/nexus/nexus-overview.json
+      GOMEMLIMIT: 200MiB
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards/nexus:ro
+      - grafana-data:/var/lib/grafana
+    mem_limit: 320m
+
+  tempo:
+    <<: *defaults
+    profiles: [tempo]
+    image: grafana/tempo:3.1.1
+    command: ["-config.file=/etc/tempo/tempo.yml", "-config.expand-env=true"]
+    environment:
+      NEXUS_TEMPO_DATA: /var/tempo
+      GOMEMLIMIT: 200MiB
+    volumes:
+      - ./tempo/tempo.yml:/etc/tempo/tempo.yml:ro
+      - tempo-data:/var/tempo
+    mem_limit: 320m
+
+  postgres-exporter:
+    <<: *defaults
+    profiles: [postgres]
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.21.1
+    command: ["--web.listen-address=127.0.0.1:9187"]
+    environment:
+      DATA_SOURCE_URI: localhost:5432/nexus?sslmode=disable
+      DATA_SOURCE_USER: ${NEXUS_DB_MONITOR_USER:?set NEXUS_DB_MONITOR_USER in .env}
+      DATA_SOURCE_PASS: ${NEXUS_DB_MONITOR_PASSWORD:?set NEXUS_DB_MONITOR_PASSWORD in .env}
+      GOMEMLIMIT: 64MiB
+    mem_limit: 96m
+
+volumes:
+  prometheus-data:
+  loki-data:
+  alloy-data:
+  grafana-data:
+  tempo-data:
