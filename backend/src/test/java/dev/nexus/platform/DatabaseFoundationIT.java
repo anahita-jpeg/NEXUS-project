@@ -45,7 +45,8 @@ class DatabaseFoundationIT extends IntegrationTest {
 
     @Test
     void healthIncludesDatabaseAndIsUp() {
-        String body = RestClient.create("http://127.0.0.1:" + port).get().uri("/actuator/health/readiness")
+        // Actuator is served on the management port (a random free port in tests), not the application port.
+        String body = RestClient.create("http://127.0.0.1:" + managementPort).get().uri("/actuator/health/readiness")
                 .retrieve().body(String.class);
         assertThat(body).contains("\"status\":\"UP\"");
     }

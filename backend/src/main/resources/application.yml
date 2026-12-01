@@ -97,16 +97,63 @@ nexus:
     ask-per-minute: 20
 
 management:
+  # Actuator lives on its OWN port, bound to loopback (docs/OBSERVABILITY.md §Security). Nothing under /actuator is
+  # served on the application port, so the public API surface (what the Next.js proxy or a future Ingress forwards)
+  # cannot reach metrics. Liveness/readiness stay reachable on the app port as /livez and /readyz (below).
+  server:
+    port: ${NEXUS_MANAGEMENT_PORT:8081}
+    address: ${NEXUS_MANAGEMENT_BIND:127.0.0.1}
   endpoints:
     web:
+      # No /actuator index page: callers must know the exact endpoint path (Prometheus and probes do).
+      discovery:
+        enabled: false
       exposure:
         # Only expose what is needed; /actuator/env or /heapdump would leak configuration.
-        include: health,info
+        include: health,info,prometheus
   endpoint:
     health:
       probes:
         enabled: true   # adds /actuator/health/liveness and /actuator/health/readiness
+        add-additional-paths: true   # ...and /livez, /readyz on the application port (Kubernetes probes)
       show-details: never
+  metrics:
+    tags:
+      # Constant labels on every series; low cardinality by construction.
+      application: ${spring.application.name}
+    distribution:
+      # Histogram buckets (not client-side percentiles) so Prometheus can aggregate p95/p99 across instances.
+      percentiles-histogram:
+        http.server.requests: true
+        http.client.requests: true
+        nexus.processing.job.duration: true
+        hikaricp.connections.acquire: true
+  otlp:
+    metrics:
+      export:
+        # Metrics are PULLED by Prometheus from /actuator/prometheus. The OTLP metrics registry that the
+        # OpenTelemetry starter brings along would otherwise PUSH to localhost:4318 every minute.
+        enabled: false
+  tracing:
+    sampling:
+      # 100 % in development: every request yields a trace. Lower it (e.g. 0.1) under real traffic.
+      probability: ${NEXUS_TRACING_SAMPLING_PROBABILITY:1.0}
+    export:
+      # Trace ids are ALWAYS created and propagated (and written to the logs); spans are only SHIPPED to Tempo when
+      # observability is running, so a stopped Tempo never produces exporter warnings.
+      # Careful: switch off the OTLP EXPORTER only, never the global `management.tracing.export.enabled`. In Spring
+      # Boot 4 the global flag also gates the W3C propagator beans, so turning it off silently stops `traceparent`
+      # from being sent to the AI service (ObservabilityIT guards this).
+      otlp:
+        enabled: ${NEXUS_TRACING_EXPORT_ENABLED:false}
+  opentelemetry:
+    resource-attributes:
+      service.namespace: nexus
+      deployment.environment.name: ${NEXUS_ENVIRONMENT:local}
+    tracing:
+      export:
+        otlp:
+          endpoint: ${NEXUS_OTLP_TRACES_ENDPOINT:http://127.0.0.1:4318/v1/traces}
 
 springdoc:
   # Useful in development; set NEXUS_API_DOCS_ENABLED=false in production.
@@ -125,5 +172,25 @@ logging:
     dev.nexus: DEBUG
   pattern:
     # %X{requestId} comes from RequestIdFilter: every log line of one request shares the same id.
-    correlation: "[%X{requestId:-}] "
+    # %X{traceId} is set by Micrometer Tracing and is the id Grafana Tempo shows for the same request.
+    correlation: "[%X{requestId:-} %X{traceId:-}] "
   include-application-name: false
+  # Structured JSON (Elastic Common Schema) goes to a FILE, which Grafana Alloy tails into Loki; the console stays
+  # human-readable. No file is written unless NEXUS_LOG_FILE is set (scripts/start-nexus.ps1 sets logs/backend.json),
+  # so tests and `mvn spring-boot:run` are unaffected.
+  file:
+    name: ${NEXUS_LOG_FILE:}
+  structured:
+    format:
+      file: ecs
+    ecs:
+      service:
+        name: ${spring.application.name}
+        version: ${nexus.app-version}
+        environment: ${NEXUS_ENVIRONMENT:local}
+  logback:
+    rollingpolicy:
+      # Small, bounded local retention: at most ~50 MB of JSON logs on disk.
+      max-file-size: 10MB
+      total-size-cap: 50MB
+      max-history: 2

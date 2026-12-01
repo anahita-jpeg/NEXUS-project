@@ -50,6 +50,14 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login",
                                 "/api/v1/auth/refresh", "/api/v1/auth/logout").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/system/info").permitAll()
+                        // Probes on the application port (management.endpoint.health.probes.add-additional-paths).
+                        // They return only {"status":"UP|DOWN"} (show-details: never).
+                        .requestMatchers(HttpMethod.GET, "/livez", "/readyz").permitAll()
+                        // Actuator is served ONLY on the loopback management port (application.yml), and only
+                        // health, info and prometheus are exposed there at all. Prometheus scrapes anonymously, so the
+                        // scrape endpoint is permitted by exact path. Every other actuator path (env, heapdump,
+                        // configprops, beans, ...) is not exposed AND would still fall through to authenticated() below.
+                        .requestMatchers(HttpMethod.GET, "/actuator/prometheus").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers("/error").permitAll()

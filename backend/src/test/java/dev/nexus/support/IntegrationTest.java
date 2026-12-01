@@ -14,16 +14,39 @@ package dev.nexus.support;
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfigureMetrics;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {
+        // RANDOM_PORT randomises only server.port. The management port is randomised separately, otherwise tests
+        // would bind 8081 (the default) and fail, or collide, while a local Nexus backend is running.
+        "management.server.port=0",
+        "management.server.address=127.0.0.1",
+        // Spans are never shipped from tests, whatever the developer's shell has set. Only the OTLP exporter is
+        // switched off: the global management.tracing.export.enabled would also remove trace propagation.
+        "management.tracing.export.otlp.enabled=false",
+        // No JSON log file from tests even if NEXUS_LOG_FILE is set in the shell. Inline properties are applied
+        // before logging initialises (a @DynamicPropertySource would be too late for logging.*).
+        "logging.file.name="
+})
+// Spring Boot's test support disables every metrics exporter by default (MetricsContextCustomizerFactory), which
+// would also remove /actuator/prometheus. Opt back in so the scrape endpoint is tested as it runs in production.
+// OTLP metrics push stays off: application.yml disables it by name, which wins over this default.
+@AutoConfigureMetrics
 public abstract class IntegrationTest {
 
     @org.springframework.beans.factory.annotation.Value("${local.server.port}")
     protected int port;
+
+    /**
+     * Actuator runs on its own port (application.yml: management.server.port). Tests set it to 0 below, so every
+     * test context gets a free ephemeral port and never collides with a running backend (8080/8081).
+     */
+    @org.springframework.boot.test.web.server.LocalManagementPort
+    protected int managementPort;
 
     @org.springframework.beans.factory.annotation.Autowired
     protected tools.jackson.databind.json.JsonMapper jsonMapper;
@@ -65,7 +88,9 @@ public abstract class IntegrationTest {
         registry.add("nexus.processing.enabled", () -> "false");
         registry.add("nexus.ai.vector-cleanup-enabled", () -> "false");
         registry.add("nexus.ai.service-token", () -> "test-service-token-0123456789abcdef");
-        registry.add("nexus.ai.url", () -> "http://127.0.0.1:1");   // nothing listens: any unmocked call fails fast
+        // Nothing listens on port 1: any unmocked call fails fast. A test class that runs a stub AI service registers
+        // nexus.test.ai-url in its own @DynamicPropertySource (the base class's registration would otherwise win).
+        registry.add("nexus.ai.url", () -> "${nexus.test.ai-url:http://127.0.0.1:1}");
     }
 
     /** Uploaded files go to a throwaway directory, never into the real <repo>/storage. */
