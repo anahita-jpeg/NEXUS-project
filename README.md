@@ -33,12 +33,14 @@ Browser ─► Next.js (3000) ─/api proxy─► Spring Boot (8080) ─► Post
 | `frontend/` | Next.js 16, React 19, TypeScript, Tailwind 4 | The web app |
 | Qdrant | native Windows binary | Vectors + filter ids only (rebuildable from PostgreSQL) |
 
-Read more: [architecture](docs/ARCHITECTURE.md) · [database](docs/DATABASE.md) · [security](docs/SECURITY.md) ·
-[API](docs/API.md) · [decisions (ADRs)](docs/adr/) · [status](docs/PROJECT_STATUS.md) · [troubleshooting](docs/troubleshooting.md)
+Read more: [setup walkthrough](docs/SETUP.md) · [architecture](docs/ARCHITECTURE.md) · [database](docs/DATABASE.md) ·
+[security](docs/SECURITY.md) · [API](docs/API.md) · [decisions (ADRs)](docs/adr/) · [status](docs/PROJECT_STATUS.md) ·
+[troubleshooting](docs/troubleshooting.md) · [portfolio notes](docs/PORTFOLIO.md) · [changelog](CHANGELOG.md)
 
 ## Prerequisites (Windows 11, 8 GB RAM is enough)
 JDK 21, Maven 3.9, Node 22, Python 3.14 (official CPython; always use its full path), PostgreSQL 18 (native service).
-No Docker needed.
+No Docker needed. A fresh clone takes about 10 minutes to set up and test; [docs/SETUP.md](docs/SETUP.md) walks
+through it step by step with timings and what each step should print.
 
 ## First-time setup (PowerShell, repo root)
 
@@ -64,14 +66,31 @@ Open http://127.0.0.1:3000. The first document embeds slowly (~20 s) while the m
 ## Test
 
 ```powershell
-cd backend;    mvn verify                                   # 3 unit + 60 integration tests (embedded PostgreSQL)
+cd backend;    mvn verify                                   # 12 unit + 61 integration tests (embedded PostgreSQL)
 cd ai-service; .venv\Scripts\python.exe -m pytest           # 42 tests
-cd frontend;   npm run lint; npm run typecheck; npm run build
+cd frontend;   npm test; npm run lint; npm run typecheck; npm run build   # 13 unit tests + static checks
 # With the stack running (frontend as production server: npm run build && npm start):
 cd frontend;   npm run test:e2e                             # browser journeys in Edge (Playwright)
 ai-service\.venv\Scripts\python.exe scripts\e2e_live.py     # API-level live check of the whole stack
 ```
 
+## Optional: PostgreSQL and Qdrant in Docker
+`infra/docker-compose.yml` runs the same pinned PostgreSQL 18 and Qdrant 1.20.2, bound to 127.0.0.1, and creates the
+same least-privilege database role as `setup-database.ps1`, for machines where Docker's RAM cost is acceptable.
+The other three services still run on the host (the start scripts are PowerShell; other OSes are untested).
+
+Add `NEXUS_POSTGRES_SUPERUSER_PASSWORD=<random>` to `.env` (the container's superuser; compose refuses to start
+without it), then:
+
+```powershell
+docker compose --env-file .env -f infra/docker-compose.yml up -d
+```
+
 ## Optional: answers written by Claude (paid)
 Set `NEXUS_LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY=...` in `.env` (never commit it). The default model is
 `claude-opus-5-5`; set `NEXUS_ANTHROPIC_MODEL` to `claude-sonnet-5-5` or `claude-haiku-5-5` for lower cost.
+See [ADR-0011](docs/adr/0011-answer-providers.md) for how the two answer modes differ.
+
+## Status
+Version 1.0.0: all 14 planned phases done. What is verified and what is not is listed in
+[docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md); known limitations are at the end of [docs/SECURITY.md](docs/SECURITY.md).

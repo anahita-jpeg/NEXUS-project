@@ -2,6 +2,29 @@
 
 Running log of test executions at each checkpoint (newest first).
 
+## 2026-12-01: Phase 14 (release 1.0.0)
+**Fresh clone** (HEAD cloned outside OneDrive, README steps in order; details and timings in `docs/SETUP.md`):
+| Step | Result |
+|---|---|
+| venv + `pip install`, `npm ci`, `install-qdrant.ps1`, `check-environment.ps1` | all succeeded (~3.5 min) |
+| AI pytest / frontend lint, typecheck, Vitest, build / backend `mvn verify` | 42 / clean, clean, 13, clean / 73 (12 unit + 61 IT) |
+| Stack started from the clone (`start-nexus.ps1 -Only qdrant,ai,backend`) | all UP in 18 s |
+| `scripts/e2e_live.py` against the clone's stack | 24/24 passed (first run 32 s processing: one-time model download) |
+
+**Main repository after the 1.0.0 changes**:
+| Suite | Result |
+|---|---|
+| Backend `mvn clean verify` | 73 passed (12 unit + 61 integration); `/system/info` reports 1.0.0 |
+| AI service pytest | 42 passed |
+| Frontend lint / typecheck / Vitest / build | clean / clean / 13 passed / clean |
+| `scripts/e2e_live.py` | all passed |
+| Playwright in Edge, production build | 5/5 passed |
+| `docker compose config` on `infra/docker-compose.yml` | valid (not started: Docker Desktop needs more RAM than was free) |
+
+Bug found and fixed: **`start-nexus.ps1` would start a stale backend after a version bump.** It took the first
+`nexus-backend-*.jar` by name, and `0.1.0-SNAPSHOT` sorts before `1.0.0`; the live `/system/info` check showed the
+old version. It now takes the newest jar.
+
 ## 2026-11-30: Phase 13 (hardening)
 | Suite | Result |
 |---|---|

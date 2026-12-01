@@ -2,8 +2,9 @@
 
 > Read this first when resuming work (human or Claude session). Update it at every checkpoint.
 
-**Current phase:** Phases 3–13 implemented and verified (9–13 also live, on the real stack; Phase 12 was an
-evaluation, ADR-0010). **Next: Phase 14 (final documentation, fresh-setup walkthrough, portfolio material).**
+**Current phase: complete. Version 1.0.0** (2026-12-01). All 14 phases are implemented and verified; Phase 14
+proved a fresh clone sets up and passes every suite (`docs/SETUP.md`). What remains is listed under
+"Open decisions / actions" and "Possible next steps"; none of it blocks using the system.
 
 ## Completed milestones
 | Phase | Result | Main evidence |
@@ -20,13 +21,15 @@ evaluation, ADR-0010). **Next: Phase 14 (final documentation, fresh-setup walkth
 | 11 | Full web UI (Next.js 16): auth, dashboard, workspace tabs (projects, search, conversations, jobs), project page (upload, live status, retry/re-index/delete/download), chat with citations; theme tokens; shared UI kit | 4 Playwright journeys in Edge against the real stack; independent checklist review (calibrated) |
 | 12 | Redis and Kafka evaluated with measurements; neither adopted | ADR-0010 |
 | 13 | Hardening: per-user rate limits (429 + Retry-After), ArchUnit module-boundary rules, frontend security headers, 22 MB proxy body limit fix, frontend unit tests | `RateLimiterTest`, `ModuleBoundariesTest` (8), Vitest (13), Playwright 5/5; each new guard proven to fail on a planted defect |
+| 14 | Release 1.0.0: fresh-clone walkthrough with timings, as-built architecture and database docs, ADR-0011 (answer providers), `infra/docker-compose.yml`, portfolio notes, changelog; fixed stale-jar selection in `start-nexus.ps1` | `docs/SETUP.md`, `docs/test-report.md` (fresh clone: all suites + live 24/24) |
 
-## Verification (2026-11-30, latest run)
+## Verification (2026-12-01, latest run, main repository after the 1.0.0 changes)
 | Suite | Result |
 |---|---|
-| Backend `mvn verify` | ✅ 12 unit + 61 integration tests (embedded PostgreSQL 18.7) |
+| Fresh clone (Phase 14) | ✅ setup + all offline suites in ~6 min; stack from the clone UP in 18 s; live check 24/24 |
+| Backend `mvn clean verify` | ✅ 12 unit + 61 integration tests (embedded PostgreSQL 18.7); app reports 1.0.0 |
 | Frontend unit (`npm test`) | ✅ 13 Vitest tests |
-| Browser e2e (`frontend`, `npm run test:e2e`) | ✅ 5/5 in Edge: full journey with backend-state assertions, validation errors, cross-user isolation, >10 MB upload via proxy, phone-width layout |
+| Browser e2e (`frontend`, `npm run test:e2e`) | ✅ 5/5 in Edge (re-run 2026-12-01): full journey with backend-state assertions, validation errors, cross-user isolation, >10 MB upload via proxy, phone-width layout |
 | Frontend static checks | ✅ lint, typecheck, production build (all dynamic routes partially prerendered) |
 | AI service `pytest` | ✅ 42 tests (Python 3.14.0 venv) |
 | Live RAG | ✅ real retrieval + extractive provider: "sales increase" → grounded answer citing annual-report.pdf p.1; off-topic question → "could not find", no citations |
@@ -34,21 +37,27 @@ evaluation, ADR-0010). **Next: Phase 14 (final documentation, fresh-setup walkth
 | Live stack `scripts/e2e_live.py` | ✅ 16/16: PDF/DOCX/MD processed (4.2 s warm), semantic search without keyword overlap, page/section metadata, isolation, deletion |
 | Threshold calibration | relevant 0.577–0.875; unrelated p90 0.488 (max 0.663); correct passage first 12/12 |
 | Memory (running, idle) | Qdrant 48 MB, AI service 306 MB (model loaded), backend 330 MB; ~1 GB RAM left free with Brave open |
-| **Not yet verified** | Real Claude answers: code path unit-tested with a stubbed SDK only; live use needs the user's key and approval (paid). Firefox/Safari (tests run in Edge/Chromium only). Dark mode visually (tokens exist, not screenshotted). |
+| **Not yet verified** | Real Claude answers: code path unit-tested with a stubbed SDK only; live use needs the user's key and approval (paid). Firefox/Safari (tests run in Edge/Chromium only). Dark mode visually (tokens exist, not screenshotted). `infra/docker-compose.yml` actually started (only `docker compose config` validated). Non-Windows hosts. |
 
 ## Decisions made
-ADRs 0001–0007. Additional decisions recorded in code comments, to be written up as ADRs in Phase 9/14:
-local ONNX embeddings (no data leaves the machine); native Qdrant Windows binary instead of Docker (saves ~1.5 GB);
-Claude via the official SDK behind an `AnswerProvider` interface, with an offline extractive fallback.
+All recorded as ADRs 0001–0011 in `docs/adr/` (latest: 0008 local embeddings, 0009 native Qdrant, 0010 no Redis/Kafka
+yet, 0011 extractive answers by default with Claude optional).
 
 ## Open decisions / actions for the user
 1. **GitHub sign-in** (push is blocked): run `! git -C "C:\Users\bhalm\OneDrive\Desktop\PERSONAL\NEXUS-project" push -u origin main` once to sign in as anahita-jpeg. Push only after the user says OK.
 2. ~~Database setup~~: done 2026-11-30.
 3. **Answer model:** keep the free extractive mode, or enable Claude (`NEXUS_LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY` in `.env`; paid; model `claude-opus-5-5` by default, cheaper models selectable).
 4. Register the SSH signing key on GitHub (Settings → SSH and GPG keys → Signing key) so commits show *Verified*.
+5. Optionally tag the release after pushing: `git tag -s v1.0.0 -m "Nexus 1.0.0"` (tags are signed by the global config).
+
+## Possible next steps (not planned work)
+- CI (GitHub Actions): backend `mvn verify`, pytest, frontend checks; dependency scanning (see SECURITY.md limits).
+- Upgrade eslint 9 → 10 once `eslint-config-next` supports it (npm warns 9.39 is out of support).
+- Start `infra/docker-compose.yml` on a machine with RAM to spare and record the result.
+- Workspace sharing UI (roles already exist in the schema and the access check).
 
 ## Git
-All 16 commits are SSH-signed, authored by the noreply address, dated when the work happened (COMMIT_WORKFLOW.md).
+All commits are SSH-signed, authored by the noreply address, dated when the work happened (COMMIT_WORKFLOW.md).
 A local-only branch `backup/pre-author-fix` holds the pre-rewrite history; delete it after confirming GitHub.
 
 ## Known issues / notes
