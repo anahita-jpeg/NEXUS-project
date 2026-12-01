@@ -8,8 +8,8 @@
 $ports = [ordered]@{
     '3000' = 'Next.js frontend'
     '5432' = 'PostgreSQL (native, expected IN USE)'
-    '6333' = 'Qdrant HTTP (Phase 9)'
-    '6334' = 'Qdrant gRPC (Phase 9)'
+    '6333' = 'Qdrant HTTP'
+    '6334' = 'Qdrant gRPC (unused by Nexus)'
     '8000' = 'FastAPI AI service'
     '8080' = 'Spring Boot backend'
 }

@@ -28,7 +28,7 @@ $os = Get-CimInstance Win32_OperatingSystem
 '{0,-22} {1:N2} GB free of {2:N2} GB' -f 'RAM', ($os.FreePhysicalMemory / 1MB), ($os.TotalVisibleMemorySize / 1MB)
 '{0,-22} {1:N1} GB free' -f 'Disk C:', ((Get-PSDrive C).Free / 1GB)
 $docker = Get-Process 'Docker Desktop' -ErrorAction SilentlyContinue
-'{0,-22} {1}' -f 'Docker Desktop', $(if ($docker) { 'RUNNING (close it unless Qdrant is needed)' } else { 'not running' })
+'{0,-22} {1}' -f 'Docker Desktop', $(if ($docker) { 'RUNNING (not needed: Qdrant runs natively; close it to free ~1.5 GB)' } else { 'not running' })
 
 Write-Host "`n== Configuration ==" -ForegroundColor Cyan
 '{0,-22} {1}' -f '.env present', (Test-Path "$root\.env")
