@@ -52,7 +52,7 @@ server:
 
 nexus:
   app-name: Nexus
-  app-version: ${NEXUS_APP_VERSION:0.1.0-SNAPSHOT}
+  app-version: ${NEXUS_APP_VERSION:1.0.0}
   security:
     # No default on purpose: start-up fails unless a real secret is configured in .env.
     jwt-secret: ${NEXUS_JWT_SECRET}

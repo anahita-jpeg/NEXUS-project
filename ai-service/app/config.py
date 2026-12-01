@@ -26,7 +26,7 @@ class Settings(BaseSettings):
                                       populate_by_name=True)
 
     service_name: str = "nexus-ai-service"
-    version: str = "0.2.0"
+    version: str = "1.0.0"
     # SecretStr hides the value from repr()/logs; .get_secret_value() is needed to read it.
     # min_length forces a real token: an empty string would let anyone through.
     service_token: SecretStr = Field(alias="NEXUS_AI_SERVICE_TOKEN", min_length=32)

@@ -25,7 +25,7 @@
 
   <groupId>dev.nexus</groupId>
   <artifactId>nexus-backend</artifactId>
-  <version>0.1.0-SNAPSHOT</version>
+  <version>1.0.0</version>
   <name>nexus-backend</name>
   <description>Nexus modular-monolith backend: identity, workspaces, documents, processing, knowledge, conversations</description>
 

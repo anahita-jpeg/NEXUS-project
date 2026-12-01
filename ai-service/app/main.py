@@ -50,7 +50,7 @@ MAX_UPLOAD_BYTES = 21 * 1024 * 1024   # matches the backend's 20 MB limit plus h
 
 app = FastAPI(
     title="Nexus AI Service (internal)",
-    version="0.2.0",
+    version="1.0.0",
     description="Internal API called only by the Nexus Spring Boot backend.",
 )
 
