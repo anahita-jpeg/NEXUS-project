@@ -4,13 +4,19 @@ files (built in code, so no binary fixtures are committed).
 """
 
 import io
+import os
 
-import docx
-import pytest
-from fastapi.testclient import TestClient
+# Telemetry is configured when app.main is imported, before any fixture runs. Real environment variables win over
+# the repo .env, so these keep the tests from writing a JSON log file or exporting spans, whatever .env contains.
+os.environ["NEXUS_AI_LOG_FILE"] = ""
+os.environ["NEXUS_TRACING_EXPORT_ENABLED"] = "false"
 
-from app.config import get_settings
-from app.main import app
+import docx  # noqa: E402
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.config import get_settings  # noqa: E402
+from app.main import app  # noqa: E402
 
 TEST_TOKEN = "test-token-0123456789abcdef0123456789"
 

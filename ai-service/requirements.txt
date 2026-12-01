@@ -14,5 +14,14 @@ python-docx==1.2.0           # DOCX extraction (MIT)
 fastembed==0.9.1             # local ONNX embeddings, BAAI/bge-small-en-v1.5 (Apache-2.0 / MIT model)
 anthropic==2.14.0            # optional Claude answer generation (NEXUS_LLM_PROVIDER=anthropic)
 
+# Observability (docs/OBSERVABILITY.md). Versions checked on PyPI on 2026-12-01; pure Python or cp314 win_amd64 wheels.
+prometheus-client==0.26.0                       # /metrics in the Prometheus text format
+psutil==7.2.2                                   # process CPU/memory metrics on Windows (prometheus-client's are Linux-only)
+opentelemetry-api==1.45.2
+opentelemetry-sdk==1.45.2
+opentelemetry-exporter-otlp-proto-http==1.45.2  # spans → Grafana Tempo (only when NEXUS_TRACING_EXPORT_ENABLED=true)
+opentelemetry-instrumentation-fastapi==0.66b2   # server spans; continues the backend's W3C traceparent
+opentelemetry-instrumentation-httpx==0.66b2     # client spans for Qdrant calls
+
 # test-only
 pytest==9.2.0

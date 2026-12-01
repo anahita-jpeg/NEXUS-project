@@ -16,6 +16,8 @@ Endpoints (all under /v1 require X-Nexus-Service-Token):
   POST   /v1/answer                  question + authorized passages → grounded answer + validated citations
   GET    /v1/info                    configuration summary (no secrets) and dependency health
 
+Public (no token, loopback only): GET /health (liveness) and GET /metrics (Prometheus; see app/telemetry.py).
+
 Error contract (Spring Boot relies on it to decide whether to retry):
   422 → the INPUT is bad (corrupt file, no text...): permanent, do not retry
   502 → the upstream LLM rejected the call (bad key, refusal): permanent for this request
@@ -42,7 +44,10 @@ from app.rag import is_insufficient, validate_citations
 from app.schemas import (AnswerRequest, AnswerResponse, ChunkRequest, ChunkResponse, DeleteVectorsRequest,
                          EmbedRequest, EmbedResponse, ExtractResponse, IndexDocumentRequest, SearchRequest,
                          SearchResponse)
+from app import telemetry
 from app.security import require_service_token
+from app.telemetry import (ANSWER_DURATION, ANSWERS, DEPENDENCY_ERRORS, EMBEDDED_TEXTS, EMBEDDING_DURATION,
+                           EXTRACTIONS, SEARCH_DURATION, SEARCH_HITS, timed)
 from app.vectorstore import VectorStoreError, get_vector_store
 
 log = logging.getLogger("nexus.ai")
@@ -53,6 +58,7 @@ app = FastAPI(
     version="1.0.0",
     description="Internal API called only by the Nexus Spring Boot backend.",
 )
+telemetry.setup(app)
 
 
 @app.exception_handler(ExtractionError)
@@ -62,18 +68,21 @@ def _extraction_error(_: Request, exc: ExtractionError) -> JSONResponse:
 
 @app.exception_handler(VectorStoreError)
 def _vector_error(_: Request, exc: VectorStoreError) -> JSONResponse:
+    DEPENDENCY_ERRORS.labels("qdrant").inc()
     log.warning("Vector store error: %s", exc)
     return JSONResponse(status_code=503, content={"error": "VECTOR_STORE_UNAVAILABLE", "detail": str(exc)})
 
 
 @app.exception_handler(LLMUnavailable)
 def _llm_unavailable(_: Request, exc: LLMUnavailable) -> JSONResponse:
+    DEPENDENCY_ERRORS.labels("llm").inc()
     log.warning("LLM unavailable: %s", exc)
     return JSONResponse(status_code=503, content={"error": "LLM_UNAVAILABLE", "detail": str(exc)})
 
 
 @app.exception_handler(LLMRejected)
 def _llm_rejected(_: Request, exc: LLMRejected) -> JSONResponse:
+    DEPENDENCY_ERRORS.labels("llm").inc()
     log.warning("LLM rejected: %s", exc)
     return JSONResponse(status_code=502, content={"error": "LLM_REJECTED", "detail": str(exc)})
 
@@ -107,10 +116,16 @@ def info(settings: SettingsDep) -> dict:
 @internal.post("/extract", tags=["documents"], response_model=ExtractResponse)
 def extract_document(settings: SettingsDep, file: Annotated[UploadFile, File()],
                      file_type: Annotated[Literal["PDF", "DOCX", "TXT", "MD"], Form()]) -> ExtractResponse:
-    data = file.file.read(MAX_UPLOAD_BYTES + 1)
-    if len(data) > MAX_UPLOAD_BYTES:
-        raise ExtractionError("TOO_LARGE", "File exceeds the maximum size")
-    return extract(data, file_type, settings)
+    try:
+        data = file.file.read(MAX_UPLOAD_BYTES + 1)
+        if len(data) > MAX_UPLOAD_BYTES:
+            raise ExtractionError("TOO_LARGE", "File exceeds the maximum size")
+        result = extract(data, file_type, settings)
+    except ExtractionError:
+        EXTRACTIONS.labels(file_type, "rejected").inc()
+        raise
+    EXTRACTIONS.labels(file_type, "ok").inc()
+    return result
 
 
 @internal.post("/chunk", tags=["documents"], response_model=ChunkResponse)
@@ -123,8 +138,10 @@ def chunk(request: ChunkRequest) -> ChunkResponse:
 @internal.post("/embed", tags=["embeddings"], response_model=EmbedResponse)
 def embed(settings: SettingsDep, request: EmbedRequest) -> EmbedResponse:
     provider = get_embedding_provider(settings)
-    vectors = ([provider.embed_query(t) for t in request.texts] if request.kind == "query"
-               else provider.embed_documents(request.texts))
+    with timed(EMBEDDING_DURATION.labels(request.kind)):
+        vectors = ([provider.embed_query(t) for t in request.texts] if request.kind == "query"
+                   else provider.embed_documents(request.texts))
+    EMBEDDED_TEXTS.labels(request.kind).inc(len(request.texts))
     return EmbedResponse(model=provider.model_name, dimensions=provider.dimensions, vectors=vectors)
 
 
@@ -144,9 +161,13 @@ def delete_vectors(settings: SettingsDep, request: DeleteVectorsRequest) -> dict
 @internal.post("/search", tags=["search"], response_model=SearchResponse)
 def search(settings: SettingsDep, request: SearchRequest) -> SearchResponse:
     provider = get_embedding_provider(settings)
-    hits = get_vector_store(settings).search(provider.embed_query(request.query), request.workspace_ids,
-                                             request.project_ids, request.document_ids, request.limit,
-                                             request.score_threshold)
+    with timed(EMBEDDING_DURATION.labels("query")):
+        vector = provider.embed_query(request.query)
+    EMBEDDED_TEXTS.labels("query").inc()
+    with timed(SEARCH_DURATION):
+        hits = get_vector_store(settings).search(vector, request.workspace_ids, request.project_ids,
+                                                 request.document_ids, request.limit, request.score_threshold)
+    SEARCH_HITS.observe(len(hits))
     return SearchResponse(model=provider.model_name, hits=hits)
 
 
@@ -155,13 +176,17 @@ def answer(settings: SettingsDep, request: AnswerRequest) -> AnswerResponse:
     provider = get_answer_provider(settings, get_embedding_provider(settings))
     if not request.contexts:
         # Nothing relevant was retrieved: answer honestly without calling the model at all.
+        ANSWERS.labels(provider.name, "no_context").inc()
         return AnswerResponse(answer="I could not find information about this in your documents.",
                               cited_refs=[], grounded=False, provider=provider.name, model=provider.model)
-    raw = provider.answer(request.question, request.contexts, request.history)
+    with timed(ANSWER_DURATION.labels(provider.name)):
+        raw = provider.answer(request.question, request.contexts, request.history)
     if is_insufficient(raw):
+        ANSWERS.labels(provider.name, "insufficient").inc()
         return AnswerResponse(answer="Your documents do not contain enough information to answer this question.",
                               cited_refs=[], grounded=False, provider=provider.name, model=provider.model)
     text, cited = validate_citations(raw, {c.ref for c in request.contexts})
+    ANSWERS.labels(provider.name, "grounded" if cited else "ungrounded").inc()
     # An answer that cites nothing is not demonstrably grounded; report it as such rather than presenting it as fact.
     return AnswerResponse(answer=text, cited_refs=cited, grounded=bool(cited), provider=provider.name,
                           model=provider.model)
