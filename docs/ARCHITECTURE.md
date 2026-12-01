@@ -1,108 +1,140 @@
 # Nexus architecture
 
-> Status: Phase 1 design, Phase 2 foundation implemented. Sections marked **(planned)** describe
-> design that is not built yet; `docs/PROJECT_STATUS.md` tracks what is actually verified.
+> Status: **as built** (Phases 2–13, verified 2026-11-30). The Phase 1 design is in Git history; where the build
+> differs from it, the reason is in an ADR (`docs/adr/`).
 
 ## 1. System overview
 
 ```mermaid
 flowchart LR
-    B[Browser] -->|HTTP :3000| FE[Next.js frontend]
-    FE -->|/api/* proxied, same origin| BE[Spring Boot backend :8080<br/>modular monolith]
-    BE -->|JDBC| PG[(PostgreSQL 18<br/>native, :5432<br/>source of truth)]
+    B[Browser] -->|HTTP :3000| FE[Next.js 16 frontend]
+    FE -->|/api/* proxied, same origin| BE[Spring Boot 4.2 backend :8080<br/>modular monolith]
+    BE -->|JDBC, Flyway| PG[(PostgreSQL 18 :5432<br/>source of truth)]
     BE -->|files| FS[(Local storage<br/>./storage)]
     BE -->|HTTP + service token<br/>127.0.0.1:8000| AI[FastAPI AI service]
-    AI -->|vectors| QD[(Qdrant :6333<br/>planned, Phase 9)]
-    AI -->|HTTPS| LLM[Hosted embedding / LLM API<br/>planned, Phase 9-10]
+    AI -->|REST| QD[(Qdrant 1.20 :6333<br/>native binary)]
+    AI -.->|HTTPS, optional, paid| LLM[Claude API]
 ```
 
 | Component | Owns | Never does |
 |---|---|---|
-| **Next.js frontend** | UI, client-side state, calling `/api/v1/*` | Talk to PostgreSQL, Qdrant or the AI service directly |
-| **Spring Boot backend** | Users, auth, permissions, all relational data, file storage, job queue, conversations | Run ML models |
-| **FastAPI AI service** | Text extraction, chunking, embeddings, vector search, LLM calls | Access PostgreSQL; accept user JWTs; make authorization decisions |
-| **PostgreSQL** | Source of truth for everything, including chunk text and job state | - |
-| **Qdrant** (planned) | Vectors + filter metadata (workspace/project/document ids) | Act as the authority on ownership: every hit is re-checked in PostgreSQL |
+| **Next.js frontend** | UI, client-side state, calling `/api/v1/*` through its own origin | Talk to PostgreSQL, Qdrant or the AI service directly |
+| **Spring Boot backend** | Users, auth, permissions, all relational data, file storage, the job queue, conversations | Run ML models |
+| **FastAPI AI service** | Text extraction, chunking, local embeddings, vector writes and search, answer generation | Access PostgreSQL; accept user JWTs; make authorization decisions |
+| **PostgreSQL** | Everything, including chunk text, job state and citation snapshots | - |
+| **Qdrant** | Vectors + filter ids (workspace, project, document) | Act as the authority on ownership: every hit is re-checked in PostgreSQL |
 
-## 2. Backend module boundaries (modular monolith, ADR-0001)
+Everything binds to `127.0.0.1`. Qdrant can be wiped and rebuilt from PostgreSQL by re-indexing.
 
-One deployable Spring Boot app, split into packages under `dev.nexus` with controlled dependencies:
+## 2. Backend modules (modular monolith, ADR-0001)
+
+One deployable Spring Boot app, split into packages under `dev.nexus`. The arrows are **enforced** by ArchUnit
+(`ModuleBoundariesTest`, 8 rules); a test planted with a forbidden import fails the build.
 
 | Module | Responsibility | May depend on |
 |---|---|---|
-| `platform` | Config, error handling, logging, health, shared types | - |
-| `identity` | Registration, login, tokens, password hashing | platform |
-| `workspace` | Workspaces, memberships, **workspace access checks** | identity, platform |
+| `platform` | Config, security, RFC 9457 errors, request-id logging, rate limiting | - |
+| `identity` | Registration, login, JWT access tokens, rotating refresh tokens, lockout | platform |
+| `workspace` | Workspaces, memberships, **the single access check `WorkspaceAccess`** | identity, platform |
 | `project` | Projects inside workspaces | workspace, platform |
-| `document` | Upload validation, storage abstraction, document metadata | project, workspace, platform |
-| `processing` | Durable job queue, state machine, retries, workers | document, platform |
-| `knowledge` | Chunks, AI-service client, semantic search | document, workspace, platform |
+| `document` | Upload validation, storage, metadata, downloads | project, workspace, platform |
+| `processing` | Durable job queue, worker, retries, recovery, job API | document, platform |
+| `knowledge` | Chunks, AI-service client, semantic search, vector cleanup | document, workspace, platform |
 | `conversation` | Conversations, messages, citations, RAG orchestration | knowledge, workspace, platform |
 
-Each module uses the internal layout `api` (controllers, DTOs) → `application` (services, transactions)
-→ `domain` (entities, rules) → `persistence` (repositories). Controllers never return JPA entities.
-A later phase can add an ArchUnit test to enforce the arrows in this table.
+Each module is laid out `api` (controllers, DTOs) → `application` (services, transactions) → `domain` (entities,
+rules) → `persistence` (repositories). Controllers never return JPA entities.
 
-## 3. Key flows (planned; built in the phase noted)
+## 3. Key flows
 
-**Upload and processing (Phases 6-8).** `POST /api/v1/projects/{id}/documents` → authorize → validate
-(size, extension, magic bytes) → write file under a generated name → **one transaction** inserts the
-`documents` row and a `processing_jobs` row (`QUEUED`) → 202 Accepted. A small in-process worker pool
-(concurrency 1-2) claims jobs with `SELECT ... FOR UPDATE SKIP LOCKED`, advances
-`EXTRACTING → CHUNKING → EMBEDDING → INDEXING → COMPLETED`, and retries with backoff up to `max_attempts`.
-On start-up, jobs stuck in a running state past a lease timeout are re-queued (restart recovery). See ADR-0002.
+**Upload and processing (Phases 6–8, ADR-0002).** `POST /projects/{id}/documents` → authorize → stream to disk →
+validate size (20 MB), extension and content (magic bytes, OOXML structure, strict UTF-8) → SHA-256 duplicate check
+→ **one transaction** inserts the `documents` row and a `processing_jobs` row (`QUEUED`) → 201. The file is removed
+again if that transaction rolls back.
 
-**Question answering (Phase 10).** User question → Spring Boot authenticates and checks workspace access
-→ sends the question plus the *allowed* workspace/project ids to the AI service → AI service embeds the query
-and searches Qdrant with a mandatory filter → Spring Boot re-loads the returned chunk ids from PostgreSQL and
-drops any that are deleted or not accessible → AI service generates an answer from numbered context only →
-citations are kept only if they point to chunks that were actually supplied → the answer and citations are saved.
-If no chunk passes the relevance threshold, the system answers "not enough evidence" and makes no LLM call.
+The `ProcessingWorker` polls every 2 s and claims due jobs with `SELECT … FOR UPDATE SKIP LOCKED` (plain SQL in
+`JobQueue`), holding a 5-minute lease that it renews while it makes progress. Each job runs
+`EXTRACTING → CHUNKING → EMBEDDING → INDEXING → COMPLETED` by calling the AI service. Transient failures (AI service
+or Qdrant down) retry with exponential backoff and jitter (15 s base, 10 min cap, 3 attempts); permanent failures
+(corrupt file) fail at once. A recovery sweep re-queues jobs whose lease expired, so a crash mid-job loses nothing.
+Chunk ids are deterministic (name-based UUIDs of document id + index), so re-processing overwrites rather than
+duplicates, in PostgreSQL and Qdrant alike.
 
-## 4. Python service contract (ADR-0003)
+**Deleting documents.** The document row and a `pending_vector_deletions` row are written in the same transaction;
+a janitor deletes the vectors every 30 s and removes the row once Qdrant confirms. If Qdrant is down, the deletion
+waits instead of being forgotten.
 
-* Binds to `127.0.0.1` only; one Uvicorn worker.
-* Every `/v1/*` call requires header `X-Nexus-Service-Token` (shared secret, ≥32 chars, constant-time compare).
-* `GET /health`: unauthenticated liveness, no internal details.
-* Implemented: `GET /v1/info`. Planned: `/v1/extract`, `/v1/embed`, `/v1/index`, `/v1/search`, `/v1/answer`,
-  each specified in `docs/API.md` when it is built.
+**Search (Phase 9).** `POST /workspaces/{id}/search` → authorize → AI service embeds the query and searches Qdrant
+with a **mandatory** workspace filter (it refuses an empty list) → Spring Boot re-loads every returned chunk id from
+PostgreSQL and drops anything deleted, stale or outside the caller's workspace → results carry text from PostgreSQL,
+never from the vector store. Minimum score 0.52, calibrated (ADR-0008).
 
-## 5. Ports
+**Question answering (Phase 10, ADR-0011).** `POST /conversations/{id}/messages` → authorize (conversations are
+private to their creator) → retrieve as above with threshold 0.55, top 6 → if nothing passes, answer "not enough
+evidence" without calling any model → otherwise send numbered passages to `/v1/answer` → citations validated in the
+AI service and again in Spring Boot (only supplied refs survive) → the question, answer and citation **snapshots**
+are saved in one transaction. If answering fails, nothing is saved and the error says whether to retry.
+
+## 4. AI service (ADR-0003)
+
+* Python 3.14, FastAPI, one Uvicorn worker, bound to `127.0.0.1:8000`.
+* Every `/v1/*` call requires `X-Nexus-Service-Token` (≥32 chars, constant-time compare); `GET /health` is public.
+* Extraction: pypdf (page numbers), python-docx (headings as sections, zip-bomb check), Markdown (headings).
+* Chunking: sentence-packed, 1200 characters with 200 overlap.
+* Embeddings: fastembed + BAAI/bge-small-en-v1.5 on ONNX Runtime, 384 dimensions, on the CPU (ADR-0008).
+* Vectors: Qdrant over REST with httpx; collection name encodes model and dimension; payload indexes verified and
+  repaired on first use (ADR-0009).
+* Answers: `extractive` (default, free, offline) or `anthropic` (Claude, optional), see ADR-0011.
+* Endpoints are listed in `docs/API.md`.
+
+## 5. Frontend
+
+Next.js 16 (App Router), React 19, TypeScript, Tailwind 4. Routes: `/`, `/login`, `/register`, `/app` (dashboard),
+`/app/w/[workspaceId]` (projects, search, conversations, jobs tabs), `/app/w/[workspaceId]/p/[projectId]` (documents,
+upload, live status), `/app/w/[workspaceId]/c/[conversationId]` (chat with citations).
+
+* `next.config.ts` proxies `/api/*` to the backend, so the browser sees one origin: no CORS, and the refresh cookie
+  can be `SameSite=Strict` (ADR-0005). The proxy body limit is raised to 22 MB for uploads.
+* `src/lib/api.ts`: the access token lives in memory only; a 401 triggers **one** shared refresh for all parallel
+  requests (unit-tested), then the original request is retried once.
+* Shared UI kit in `src/components/ui`, theme tokens in CSS variables (light and dark).
+
+## 6. Ports
 
 | Port | Service | Bound to |
 |---|---|---|
-| 3000 | Next.js dev server (`next dev -H 127.0.0.1`) | 127.0.0.1 |
-| 5432 | PostgreSQL 18 (native Windows service, already running) | all interfaces (existing install) |
+| 3000 | Next.js (`next dev` or `next start`) | 127.0.0.1 |
+| 5432 | PostgreSQL 18 (native Windows service, or the container in `infra/docker-compose.yml`) | native: existing install; container: 127.0.0.1 |
+| 6333 / 6334 | Qdrant HTTP / gRPC (gRPC unused) | 127.0.0.1 |
 | 8000 | FastAPI AI service | 127.0.0.1 |
 | 8080 | Spring Boot backend | 127.0.0.1 |
-| 6333/6334 | Qdrant HTTP/gRPC (Phase 9, Docker) | 127.0.0.1 |
 
-`scripts/check-ports.ps1` reports which of these are in use.
+`scripts/check-ports.ps1` reports which of these are in use and by which process.
 
-## 6. Memory budget (7.24 GB visible RAM, often ~1 GB free with a browser open)
+## 7. Memory (8 GB laptop, often ~1–2 GB free with a browser open)
 
-| Process | Budget | How it is capped | Measured |
-|---|---|---|---|
-| Spring Boot | ≤ 450 MB RSS | `-Xmx384m`, SerialGC, virtual threads | 207 MB (Phase 2, idle, no DB) |
-| Uvicorn (1 worker) | ≤ 120 MB | single worker, no ML frameworks | 55 MB (Phase 2, idle) |
-| Next.js dev | ≤ 800 MB | run only while working on the UI | 474 MB (all node processes, after first page compile) |
-| PostgreSQL | existing service | unchanged | - |
-| Docker Desktop + Qdrant | ~1.5 GB incl. WSL2 VM | only started in Phase 9+, closed otherwise | - |
-
-Rule: run only the components the current task needs (`scripts/start-nexus.ps1 -Only backend,ai`).
-
-## 7. Version lock (verified 2026-11-30)
-
-| Component | Version | Evidence |
+| Process | Cap | Measured (running, idle) |
 |---|---|---|
-| Java | Temurin 21.0.12.1 LTS | `java -version` |
-| Spring Boot | 4.2.0 | Maven Central latest stable; `mvn verify` passes |
-| springdoc-openapi | 3.2.1 | Maven Central; test asserts `/v3/api-docs` contains our endpoint on Boot 4.2.0 |
-| Maven | 3.9.11 | `mvn -v` |
-| Next.js / React / Tailwind | 16.4.6 / 19.x / 4.x | npm registry; `npm run build` passes |
-| Node / npm | 22.20.0 / 11.6.1 | Next 16 needs Node ≥ 20.9 |
-| Python (AI service) | 3.14.0 (venv from explicit path) | `.venv\Scripts\python --version` |
-| FastAPI / Pydantic / pydantic-core | 0.165.0 / 2.14.4 / 2.50.5 | cp314 win_amd64 wheel exists; tests pass |
-| PostgreSQL | 18 (native) | `pg_isready` |
-| Flyway / Testcontainers / JJWT | 13.x / 2.0.x / 0.13.0 | Maven Central; **chosen in Phases 3-4, unverified** |
-| Qdrant, embedding model, LLM provider | **unresolved** | decided in Phase 9 (provider needs your approval: cost/privacy) |
+| Spring Boot | `-Xmx384m`, SerialGC, virtual threads, Hikari pool 6 | 330 MB |
+| AI service | 1 worker, ONNX with 2 threads, no PyTorch | 306 MB with the model loaded |
+| Qdrant (native) | - | 48 MB |
+| Next.js | `next start` in tests; `next dev` only while working on the UI | ~470 MB dev |
+
+Rule: start only what the task needs (`scripts/start-nexus.ps1 -Only qdrant,ai,backend`). Redis and Kafka were
+measured and rejected for now (ADR-0010).
+
+## 8. Version lock (verified 2026-11-30)
+
+| Component | Version |
+|---|---|
+| Java / Maven | Temurin 21.0.12.1 LTS / 3.9.11 |
+| Spring Boot / springdoc-openapi / JJWT | 4.2.0 / 3.2.1 / 0.13.0 (Flyway managed by Spring Boot) |
+| Embedded PostgreSQL for tests | zonky, PostgreSQL 18.7 binaries (ADR-0007) |
+| Node / npm | 22.20.0 / 11.6.1 |
+| Next.js / React / Tailwind / Playwright / Vitest | 16.4.6 / 19.3.0 / 4.3.3 / 1.65.1 / 5.1.2 |
+| Python | 3.14.0 (official CPython, venv) |
+| FastAPI / Pydantic / pypdf / fastembed | see `ai-service/requirements.txt` (pinned) |
+| PostgreSQL | 18 (native) |
+| Qdrant | 1.20.2 (pinned + SHA-256 checked in `scripts/install-qdrant.ps1`; same tag in `infra/docker-compose.yml`) |
+| Embedding model | BAAI/bge-small-en-v1.5 (384-d) |
+| Answer model (optional) | `claude-opus-5-5` by default; `claude-sonnet-5-5` / `claude-haiku-5-5` selectable |
