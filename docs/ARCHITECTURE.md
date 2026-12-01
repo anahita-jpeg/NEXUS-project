@@ -107,7 +107,9 @@ upload, live status), `/app/w/[workspaceId]/c/[conversationId]` (chat with citat
 | 5432 | PostgreSQL 18 (native Windows service, or the container in `infra/docker-compose.yml`) | native: existing install; container: 127.0.0.1 |
 | 6333 / 6334 | Qdrant HTTP / gRPC (gRPC unused) | 127.0.0.1 |
 | 8000 | FastAPI AI service | 127.0.0.1 |
-| 8080 | Spring Boot backend | 127.0.0.1 |
+| 8080 | Spring Boot backend (API, `/livez`, `/readyz`) | 127.0.0.1 |
+| 8081 | Spring Boot management: Actuator `health`, `info`, `prometheus` | 127.0.0.1 |
+| 3001, 3100, 3200, 4317/4318, 9090, 9187, 12345 | Optional monitoring stack: Grafana, Loki, Tempo, Tempo OTLP, Prometheus, postgres_exporter, Alloy (`docs/OBSERVABILITY.md`) | 127.0.0.1 |
 
 `scripts/check-ports.ps1` reports which of these are in use and by which process.
 

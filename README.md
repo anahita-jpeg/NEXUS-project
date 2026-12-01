@@ -63,11 +63,24 @@ npm --prefix frontend ci
 ```
 Open http://127.0.0.1:3000. The first document embeds slowly (~20 s) while the model downloads/loads once.
 
+## Observability (optional)
+
+Metrics, logs and traces of both services in Prometheus, Loki and Tempo, with four Grafana dashboards and tested
+alert rules; native binaries, no Docker ([docs/OBSERVABILITY.md](docs/OBSERVABILITY.md), ADR-0012).
+
+```powershell
+.\scripts\install-observability.ps1      # once; set NEXUS_GRAFANA_ADMIN_PASSWORD in .env
+.\scripts\start-observability.ps1        # Prometheus, Loki, Alloy, Grafana → http://127.0.0.1:3001
+.\scripts\stop-observability.ps1
+```
+
+CI/CD (GitHub Actions: tests, config validation, images to GHCR): [docs/CI_CD.md](docs/CI_CD.md).
+
 ## Test
 
 ```powershell
-cd backend;    mvn verify                                   # 12 unit + 61 integration tests (embedded PostgreSQL)
-cd ai-service; .venv\Scripts\python.exe -m pytest           # 42 tests
+cd backend;    mvn verify                                   # 16 unit + 81 integration tests (embedded PostgreSQL)
+cd ai-service; .venv\Scripts\python.exe -m pytest           # 55 tests
 cd frontend;   npm test; npm run lint; npm run typecheck; npm run build   # 13 unit tests + static checks
 # With the stack running (frontend as production server: npm run build && npm start):
 cd frontend;   npm run test:e2e                             # browser journeys in Edge (Playwright)

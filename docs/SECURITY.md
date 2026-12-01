@@ -59,7 +59,9 @@ Every control below is implemented and has an automated test unless marked other
 - `.env` is git-ignored; `.env.example` holds placeholders only; the helper's forbidden-path check also blocks `.env`.
 - Database runtime role `nexus_app`: not a superuser, cannot create databases or roles, owns only schema `nexus`.
 - Errors never include stack traces; unexpected errors return a generic 500 with a request id.
-- Actuator exposes only `health` and `info`; Swagger UI can be switched off with `NEXUS_API_DOCS_ENABLED=false`.
+- Actuator runs on a separate management port bound to 127.0.0.1 (8081) and exposes only `health`, `info` and
+  `prometheus`; `env`, `heapdump`, `configprops` etc. are not exposed, and are refused to anonymous callers anyway
+  (tested per endpoint; docs/OBSERVABILITY.md §Security). The app port serves only the `/livez` and `/readyz` probes. Swagger UI can be switched off with `NEXUS_API_DOCS_ENABLED=false`.
 - The Qdrant installer pins version and SHA-256.
 
 ## Abuse limits and response headers

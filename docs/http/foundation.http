@@ -2,6 +2,7 @@
 ### Click "Send Request" above each block. Start the services first: scripts/start-nexus.ps1
 
 @backend = http://127.0.0.1:8080
+@management = http://127.0.0.1:8081
 @ai = http://127.0.0.1:8000
 # $dotenv reads docs/http/.env (git-ignored). Put NEXUS_AI_SERVICE_TOKEN=... there, NOT in this file.
 @aiToken = {{$dotenv NEXUS_AI_SERVICE_TOKEN}}
@@ -9,8 +10,17 @@
 ### Backend identity/version
 GET {{backend}}/api/v1/system/info
 
-### Backend health
-GET {{backend}}/actuator/health
+### Backend readiness probe (application port, status only)
+GET {{backend}}/readyz
+
+### Backend health (Actuator lives on the loopback management port, not on 8080)
+GET {{management}}/actuator/health
+
+### Backend metrics for Prometheus (docs/OBSERVABILITY.md)
+GET {{management}}/actuator/prometheus
+
+### AI service metrics for Prometheus
+GET {{ai}}/metrics
 
 ### OpenAPI document
 GET {{backend}}/v3/api-docs
