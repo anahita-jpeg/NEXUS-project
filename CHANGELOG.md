@@ -2,6 +2,29 @@
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **Observability** (ADR-0012, `docs/OBSERVABILITY.md`): Prometheus metrics from both services (Actuator +
+  Micrometer; `prometheus-client` in the AI service) with Nexus-specific job-queue and RAG metrics; W3C trace
+  propagation backend → AI service with OpenTelemetry, optional OTLP export to Tempo; ECS JSON log files shipped by
+  Grafana Alloy to Loki; four provisioned Grafana dashboards; recording and alerting rules with `promtool` unit tests
+  and runbooks. Native Windows install/start/stop scripts (pinned, SHA-256-verified binaries) and a Linux compose file.
+- **CI/CD** (`docs/CI_CD.md`): GitHub Actions CI (backend, AI service, frontend, observability config, image builds)
+  reused as the gate of a publish workflow that pushes images to GHCR; SHA-pinned actions.
+- Dockerfiles for the backend, the AI service and the frontend (non-root, layered, no secrets baked in).
+
+### Changed
+- Actuator moved to a separate management port bound to 127.0.0.1 (`NEXUS_MANAGEMENT_PORT`, default 8081) and
+  exposes `health`, `info`, `prometheus` only; the application port has `/livez` and `/readyz` instead.
+  `start-nexus.ps1` waits on `/readyz`.
+- `AiServiceClient` uses the auto-configured `RestClient.Builder` (metrics + trace propagation) and URI templates.
+
+### Fixed
+- Frontend dev server no longer logs a "dropped segment" instant-navigation error for every signed-in page: the
+  client-guarded `/app` pages cannot be prerendered, so validation now runs only for segments that opt in
+  (`experimental.instantInsights.validationLevel: "manual-warning"`).
+
 ## [1.0.0] - 2026-12-01
 
 First complete release: the whole journey from sign-up to cited answers works on a fresh clone, on one 8 GB
