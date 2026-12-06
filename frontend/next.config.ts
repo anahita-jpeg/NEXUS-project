@@ -38,6 +38,13 @@ const nextConfig: NextConfig = {
     // uploads between 10 and 20 MB (found by a manual 18 MB upload). 22 MB = the backend's multipart limit, so the
     // backend stays the authority that rejects oversized files with a proper 413.
     proxyClientMaxBodySize: "22mb",
+    // Signed-in pages are guarded on the client (AppShell shows a loader until the session is restored from the
+    // refresh cookie), so their content is never part of a prerendered shell. With the default level Next.js logs a
+    // "dropped segment" error in development for every page under /app. Validate only segments that opt in with
+    // `export const instant`; set explicitly so a future framework default cannot change it silently.
+    instantInsights: {
+      validationLevel: "manual-warning",
+    },
   },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
